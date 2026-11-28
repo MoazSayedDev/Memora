@@ -5,6 +5,7 @@ import {
   INestApplication,
   Injectable,
   UnauthorizedException,
+  ValidationPipe,
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -13,6 +14,7 @@ import { App } from 'supertest/types';
 import { AdminUsersController } from '../src/modules/admin/admin-users.controller';
 import { AdminUsersService } from '../src/modules/admin/admin-users.service';
 
+jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('../src/prisma/prisma.service', () => ({
   PrismaService: class {},
 }));
@@ -46,16 +48,19 @@ describe('Admin users endpoint (e2e)', () => {
       if (userId !== adminId) {
         return Promise.reject(new ForbiddenException());
       }
-      return Promise.resolve([
-        {
-          id: adminId,
-          name: 'Memora',
-          username: 'memora_admin',
-          email: 'memora@memora.com',
-          isEmailVerified: true,
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-        },
-      ]);
+      return Promise.resolve({
+        items: [
+          {
+            id: adminId,
+            name: 'Memora',
+            username: 'memora_admin',
+            email: 'memora@memora.com',
+            isEmailVerified: true,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ],
+        pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+      });
     }),
   };
 
@@ -70,6 +75,13 @@ describe('Admin users endpoint (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
     await app.init();
   });
 
@@ -88,15 +100,41 @@ describe('Admin users endpoint (e2e)', () => {
       .expect(200)
       .expect((response) => {
         const body: unknown = response.body;
-        expect(body).toHaveProperty('[0].email', 'memora@memora.com');
-        expect(body).not.toHaveProperty('[0].passwordHash');
+        expect(body).toHaveProperty('items[0].email', 'memora@memora.com');
+        expect(body).not.toHaveProperty('items[0].passwordHash');
+        expect(body).toHaveProperty('pagination', {
+          page: 1,
+          limit: 20,
+          total: 1,
+          totalPages: 1,
+        });
       });
-    expect(service.listUsers).toHaveBeenCalledWith(adminId);
+    expect(service.listUsers).toHaveBeenCalledWith(adminId, {
+      page: 1,
+      limit: 20,
+    });
+
+    await request(app.getHttpServer())
+      .get('/admin/users?page=2&limit=10')
+      .set('Authorization', 'Bearer admin-token')
+      .expect(200);
+    expect(service.listUsers).toHaveBeenLastCalledWith(adminId, {
+      page: 2,
+      limit: 10,
+    });
+
+    await request(app.getHttpServer())
+      .get('/admin/users?limit=101')
+      .set('Authorization', 'Bearer admin-token')
+      .expect(400);
 
     await request(app.getHttpServer())
       .get('/admin/users')
       .set('Authorization', 'Bearer user-token')
       .expect(403);
-    expect(service.listUsers).toHaveBeenCalledWith(regularUserId);
+    expect(service.listUsers).toHaveBeenCalledWith(regularUserId, {
+      page: 1,
+      limit: 20,
+    });
   });
 });

@@ -14,6 +14,7 @@ import { CapsulesController } from '../src/modules/capsules/capsules.controller'
 import { CapsulesService } from '../src/modules/capsules/capsules.service';
 import { CapsuleLifecycleService } from '../src/modules/capsules/capsule-lifecycle.service';
 
+jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('@prisma/client', () => ({
   CapsuleType: { PERSONAL: 'PERSONAL', GROUP: 'GROUP' },
   CapsuleStatus: {

@@ -49,7 +49,10 @@ describe('AuthService', () => {
   let prisma: any;
   let jwtService: jest.Mocked<JwtService>;
   let configService: jest.Mocked<ConfigService>;
-  let emailService: { sendEmailVerification: jest.Mock; sendPasswordReset: jest.Mock };
+  let emailService: {
+    sendEmailVerification: jest.Mock;
+    sendPasswordReset: jest.Mock;
+  };
   let service: AuthService;
 
   beforeEach(() => {
@@ -64,16 +67,19 @@ describe('AuthService', () => {
         updateMany: jest.fn(),
         findUnique: jest.fn(),
         update: jest.fn(),
+        deleteMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
       emailVerificationToken: {
         findUnique: jest.fn(),
         updateMany: jest.fn(),
         create: jest.fn(),
+        deleteMany: jest.fn().mockResolvedValue({ count: 3 }),
       },
       passwordResetToken: {
         findUnique: jest.fn(),
         updateMany: jest.fn(),
         create: jest.fn(),
+        deleteMany: jest.fn().mockResolvedValue({ count: 4 }),
       },
       $transaction: jest.fn(),
     };
@@ -118,6 +124,25 @@ describe('AuthService', () => {
       configService,
       emailService as any,
     );
+  });
+
+  it('cleans up auth tokens expired more than seven days ago', async () => {
+    prisma.$transaction.mockImplementation(
+      async (queries: Promise<unknown>[]) => Promise.all(queries),
+    );
+
+    await service.cleanupExpiredAuthTokens();
+
+    const cutoff = expect.any(Date);
+    expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+      where: { expiresAt: { lt: cutoff } },
+    });
+    expect(prisma.emailVerificationToken.deleteMany).toHaveBeenCalledWith({
+      where: { expiresAt: { lt: cutoff } },
+    });
+    expect(prisma.passwordResetToken.deleteMany).toHaveBeenCalledWith({
+      where: { expiresAt: { lt: cutoff } },
+    });
   });
 
   it('registers a user and does not expose the password hash', async () => {
@@ -378,7 +403,8 @@ describe('AuthService', () => {
   });
 
   it('verifies a valid email token and rejects reuse', async () => {
-    const token = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const token =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     const stored = {
       id: 'verification-token-id',
       userId,
@@ -409,7 +435,8 @@ describe('AuthService', () => {
   });
 
   it('rejects invalid and expired email verification tokens', async () => {
-    const token = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const token =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     prisma.emailVerificationToken.findUnique.mockResolvedValue(null);
     await expect(service.verifyEmail({ token })).rejects.toBeInstanceOf(
       BadRequestException,
@@ -426,7 +453,8 @@ describe('AuthService', () => {
   });
 
   it('resets a password and revokes refresh tokens', async () => {
-    const token = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const token =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     prisma.passwordResetToken.findUnique.mockResolvedValue({
       id: 'reset-token-id',
       userId,
@@ -465,13 +493,13 @@ describe('AuthService', () => {
     await expect(
       service.resendVerificationEmail({ email: 'unknown@memora.test' }),
     ).resolves.toEqual({
-      message:
-        'If the account exists, a verification email has been sent',
+      message: 'If the account exists, a verification email has been sent',
     });
   });
 
   it('rejects invalid, expired, and reused password reset tokens', async () => {
-    const token = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const token =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     prisma.passwordResetToken.findUnique.mockResolvedValue(null);
     await expect(
       service.resetPassword({ token, password: 'new-password123' }),

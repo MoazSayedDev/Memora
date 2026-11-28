@@ -22,6 +22,9 @@ export class EmailService {
       host: this.configService.getOrThrow<string>('MAIL_HOST'),
       port,
       secure: port === 465,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 10_000,
       auth: {
         user: this.configService.getOrThrow<string>('MAIL_USER'),
         pass: this.configService.getOrThrow<string>('MAIL_PASSWORD'),
@@ -111,8 +114,10 @@ export class EmailService {
         html,
       });
     } catch (error) {
-      this.logger.error(`Failed to send email to ${to}`, error);
-      throw new InternalServerErrorException('Email delivery failed');
+      this.logger.error(
+        `Failed to send email to ${to}`,
+        error instanceof Error ? error.stack : String(error),
+      );
     }
   }
 }

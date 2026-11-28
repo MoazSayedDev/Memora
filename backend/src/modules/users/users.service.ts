@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -9,6 +11,10 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  ATTACHMENT_STORAGE,
+  type AttachmentStorage,
+} from '../attachments/attachment-storage.interface';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
@@ -29,9 +35,13 @@ export type PublicUserProfile = {
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    @Inject(ATTACHMENT_STORAGE)
+    private readonly attachmentStorage: AttachmentStorage,
   ) {}
 
   async getCurrentProfile(userId: string): Promise<SafeUserProfile> {
@@ -189,78 +199,78 @@ export class UsersService {
       throw new UnauthorizedException('Password is incorrect');
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      const ownedCapsules = await tx.capsule.findMany({
-        where: { ownerId: userId },
-        select: { id: true },
-      });
-      const ownedCapsuleIds = ownedCapsules.map((capsule) => capsule.id);
+    const stagedFiles: Array<{ storageKey: string; stagingToken: string }> = [];
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          const attachments = await tx.entryAttachment.findMany({
+            where: {
+              entry: {
+                is: {
+                  capsuleMember: {
+                    is: {
+                      OR: [
+                        { userId },
+                        { capsule: { is: { ownerId: userId } } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            select: { fileUrl: true },
+          });
+          for (const attachment of attachments) {
+            const stagingToken = await this.attachmentStorage.stageDelete(
+              attachment.fileUrl,
+            );
+            if (stagingToken) {
+              stagedFiles.push({
+                storageKey: attachment.fileUrl,
+                stagingToken,
+              });
+            } else {
+              this.logger.warn(
+                `Attachment file is missing during account deletion: ${attachment.fileUrl}`,
+              );
+            }
+          }
 
-      if (ownedCapsuleIds.length > 0) {
-        const ownedMembers = await tx.capsuleMember.findMany({
-          where: { capsuleId: { in: ownedCapsuleIds } },
-          select: { id: true },
-        });
-        const memberIds = ownedMembers.map((member) => member.id);
-        const entries = await tx.capsuleEntry.findMany({
-          where:
-            memberIds.length > 0
-              ? { capsuleMemberId: { in: memberIds } }
-              : { capsuleMemberId: { in: ['none'] } },
-          select: { id: true },
-        });
-        const entryIds = entries.map((entry) => entry.id);
-        if (entryIds.length > 0) {
-          await tx.entryAttachment.deleteMany({
-            where: { entryId: { in: entryIds } },
-          });
+          await tx.user.delete({ where: { id: userId } });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      for (const stagedFile of [...stagedFiles].reverse()) {
+        try {
+          await this.attachmentStorage.restoreStagedFile(
+            stagedFile.storageKey,
+            stagedFile.stagingToken,
+          );
+        } catch (restoreError) {
+          this.logger.error(
+            `Failed to restore attachment during account deletion for user ${userId}`,
+            restoreError instanceof Error
+              ? restoreError.stack
+              : String(restoreError),
+          );
         }
-        if (memberIds.length > 0) {
-          await tx.capsuleEntry.deleteMany({
-            where: { capsuleMemberId: { in: memberIds } },
-          });
-        }
-        await tx.invitationLink.deleteMany({
-          where: { capsuleId: { in: ownedCapsuleIds } },
-        });
-        await tx.capsuleMember.deleteMany({
-          where: { capsuleId: { in: ownedCapsuleIds } },
-        });
-        await tx.capsuleRemovedMember.deleteMany({
-          where: { capsuleId: { in: ownedCapsuleIds } },
-        });
-        await tx.capsule.deleteMany({
-          where: { id: { in: ownedCapsuleIds } },
-        });
       }
+      throw error;
+    }
 
-      const memberOfCapsules = await tx.capsuleMember.findMany({
-        where: { userId },
-        select: { id: true },
-      });
-      const memberIds = memberOfCapsules.map((member) => member.id);
-      if (memberIds.length > 0) {
-        const entries = await tx.capsuleEntry.findMany({
-          where: { capsuleMemberId: { in: memberIds } },
-          select: { id: true },
-        });
-        const entryIds = entries.map((entry) => entry.id);
-        if (entryIds.length > 0) {
-          await tx.entryAttachment.deleteMany({
-            where: { entryId: { in: entryIds } },
-          });
-        }
-        await tx.capsuleEntry.deleteMany({
-          where: { capsuleMemberId: { in: memberIds } },
-        });
-        await tx.capsuleMember.deleteMany({ where: { userId } });
+    for (const stagedFile of stagedFiles) {
+      try {
+        await this.attachmentStorage.finalizeStagedDelete(
+          stagedFile.stagingToken,
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to finalize attachment deletion during account deletion for user ${userId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
       }
-      await tx.invitationLink.deleteMany({ where: { createdBy: userId } });
-      await tx.refreshToken.deleteMany({ where: { userId } });
-      await tx.emailVerificationToken.deleteMany({ where: { userId } });
-      await tx.passwordResetToken.deleteMany({ where: { userId } });
-      await tx.user.delete({ where: { id: userId } });
-    });
+    }
 
     return { message: 'Account deleted successfully' };
   }

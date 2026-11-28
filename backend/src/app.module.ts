@@ -21,9 +21,13 @@ function validateEnvironment(environment: Record<string, unknown>) {
     'MAIL_PASSWORD',
     'MAIL_FROM',
     'FRONTEND_URL',
+    'ADMIN_EMAIL',
   ];
   for (const key of required) {
-    if (!environment[key] || String(environment[key]).trim() === '') {
+    if (
+      typeof environment[key] !== 'string' ||
+      environment[key].trim() === ''
+    ) {
       throw new Error(`Missing required environment variable: ${key}`);
     }
   }

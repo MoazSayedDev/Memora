@@ -2,10 +2,12 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import type { Request } from 'express';
@@ -27,8 +29,12 @@ type SafeUser = {
   isEmailVerified: boolean;
 };
 
+const TOKEN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -36,13 +42,31 @@ export class AuthService {
     private readonly emailService: EmailService,
   ) {}
 
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  async cleanupExpiredAuthTokens(): Promise<void> {
+    const cutoff = new Date(Date.now() - TOKEN_RETENTION_MS);
+    const [refreshTokens, emailVerificationTokens, passwordResetTokens] =
+      await this.prisma.$transaction([
+        this.prisma.refreshToken.deleteMany({
+          where: { expiresAt: { lt: cutoff } },
+        }),
+        this.prisma.emailVerificationToken.deleteMany({
+          where: { expiresAt: { lt: cutoff } },
+        }),
+        this.prisma.passwordResetToken.deleteMany({
+          where: { expiresAt: { lt: cutoff } },
+        }),
+      ]);
+
+    this.logger.log(
+      `Deleted expired tokens: refresh=${refreshTokens.count}, emailVerification=${emailVerificationTokens.count}, passwordReset=${passwordResetTokens.count}`,
+    );
+  }
+
   async register(dto: RegisterDto): Promise<{ user: SafeUser }> {
     const existingUser = await this.prisma.user.findFirst({
       where: {
-        OR: [
-          { username: dto.username },
-          { email: dto.email.toLowerCase() },
-        ],
+        OR: [{ username: dto.username }, { email: dto.email.toLowerCase() }],
       },
     });
 
@@ -366,7 +390,9 @@ export class AuthService {
       });
       await this.emailService.sendEmailVerification(user.email, rawToken);
     }
-    return { message: 'If the account exists, a verification email has been sent' };
+    return {
+      message: 'If the account exists, a verification email has been sent',
+    };
   }
 
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
@@ -390,7 +416,9 @@ export class AuthService {
       });
       await this.emailService.sendPasswordReset(user.email, rawToken);
     }
-    return { message: 'If the account exists, a password reset email has been sent' };
+    return {
+      message: 'If the account exists, a password reset email has been sent',
+    };
   }
 
   async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
@@ -417,7 +445,9 @@ export class AuthService {
         data: { usedAt: now },
       });
       if (consumed.count !== 1) {
-        throw new BadRequestException('Invalid or expired password reset token');
+        throw new BadRequestException(
+          'Invalid or expired password reset token',
+        );
       }
       await tx.user.update({
         where: { id: token.userId },

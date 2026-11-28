@@ -1,5 +1,6 @@
-import { InternalServerErrorException } from '@nestjs/common';
+import { InternalServerErrorException, Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import nodemailer from 'nodemailer';
 import { EmailService } from '../../../src/modules/email/email.service';
 
 jest.mock('@nestjs/config', () => ({
@@ -25,6 +26,7 @@ describe('EmailService', () => {
   beforeEach(() => {
     mockSendMail.mockReset();
     mockVerify.mockReset();
+    jest.mocked(nodemailer.createTransport).mockClear();
     const configService = {
       getOrThrow: jest.fn((key: string) => {
         const values: Record<string, string> = {
@@ -44,6 +46,16 @@ describe('EmailService', () => {
   it('verifies the SMTP connection', async () => {
     mockVerify.mockResolvedValue(true);
     await expect(service.verifyConnection()).resolves.toBe(true);
+  });
+
+  it('configures SMTP connection, greeting, and socket timeouts', () => {
+    expect(nodemailer.createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 10_000,
+      }),
+    );
   });
 
   it('handles SMTP connection verification failures', async () => {
@@ -100,10 +112,19 @@ describe('EmailService', () => {
     );
   });
 
-  it('handles SMTP delivery failures', async () => {
-    mockSendMail.mockRejectedValue(new Error('SMTP unavailable'));
+  it('logs SMTP delivery failures without rejecting the caller', async () => {
+    const error = new Error('SMTP unavailable');
+    const loggerSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation();
+    mockSendMail.mockRejectedValue(error);
     await expect(
-      service.sendEmailVerification('user@memora.test', 'token'),
-    ).rejects.toBeInstanceOf(InternalServerErrorException);
+      service.sendCapsuleOpened('user@memora.test', 'Memories'),
+    ).resolves.toBeUndefined();
+    expect(loggerSpy).toHaveBeenCalledWith(
+      'Failed to send email to user@memora.test',
+      error.stack,
+    );
+    loggerSpy.mockRestore();
   });
 });

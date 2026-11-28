@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { AdminUsersService } from '../../../src/modules/admin/admin-users.service';
 
+jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('../../../src/prisma/prisma.service', () => ({
   PrismaService: class {},
 }));
@@ -18,6 +19,7 @@ describe('AdminUsersService', () => {
     },
   ];
   let prisma: any;
+  let configService: any;
   let service: AdminUsersService;
 
   beforeEach(() => {
@@ -25,9 +27,18 @@ describe('AdminUsersService', () => {
       user: {
         findUnique: jest.fn(),
         findMany: jest.fn(),
+        count: jest.fn(),
       },
+      $transaction: jest.fn((queries: Promise<unknown>[]) =>
+        Promise.all(queries),
+      ),
     };
-    service = new AdminUsersService(prisma);
+    prisma.user.findMany.mockResolvedValue(users);
+    prisma.user.count.mockResolvedValue(1);
+    configService = {
+      getOrThrow: jest.fn().mockReturnValue('memora@memora.com'),
+    };
+    service = new AdminUsersService(prisma, configService);
   });
 
   it('lists safe user fields for the allowlisted admin email', async () => {
@@ -36,7 +47,12 @@ describe('AdminUsersService', () => {
     });
     prisma.user.findMany.mockResolvedValue(users);
 
-    await expect(service.listUsers(adminId)).resolves.toEqual(users);
+    await expect(
+      service.listUsers(adminId, { page: 1, limit: 20 }),
+    ).resolves.toEqual({
+      items: users,
+      pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
     expect(prisma.user.findMany).toHaveBeenCalledWith({
       select: {
         id: true,
@@ -47,7 +63,10 @@ describe('AdminUsersService', () => {
         createdAt: true,
       },
       orderBy: { createdAt: 'desc' },
+      skip: 0,
+      take: 20,
     });
+    expect(prisma.user.count).toHaveBeenCalledWith();
     expect(prisma.user.findMany.mock.calls[0][0].select).not.toHaveProperty(
       'passwordHash',
     );
@@ -56,18 +75,18 @@ describe('AdminUsersService', () => {
   it('denies users whose database email is not allowlisted', async () => {
     prisma.user.findUnique.mockResolvedValue({ email: 'user@memora.com' });
 
-    await expect(service.listUsers(adminId)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      service.listUsers(adminId, { page: 1, limit: 20 }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
 
   it('denies a missing authenticated user record', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
 
-    await expect(service.listUsers(adminId)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      service.listUsers(adminId, { page: 1, limit: 20 }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
 });

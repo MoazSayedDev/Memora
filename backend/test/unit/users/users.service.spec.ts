@@ -15,6 +15,7 @@ jest.mock('bcrypt', () => ({
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('@prisma/client', () => ({
   Prisma: {
+    TransactionIsolationLevel: { Serializable: 'Serializable' },
     PrismaClientKnownRequestError: class PrismaClientKnownRequestError extends Error {
       code: string;
       constructor(message: string, { code }: { code: string }) {
@@ -39,6 +40,7 @@ describe('UsersService', () => {
   };
 
   let prisma: any;
+  let attachmentStorage: any;
   let service: UsersService;
 
   beforeEach(() => {
@@ -63,7 +65,10 @@ describe('UsersService', () => {
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn(),
       },
-      entryAttachment: { deleteMany: jest.fn() },
+      entryAttachment: {
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn(),
+      },
       invitationLink: { deleteMany: jest.fn() },
       emailVerificationToken: { deleteMany: jest.fn() },
       passwordResetToken: { deleteMany: jest.fn() },
@@ -75,7 +80,12 @@ describe('UsersService', () => {
         key === 'BCRYPT_ROUNDS' ? 12 : defaultValue,
       ),
     };
-    service = new UsersService(prisma, configService as any);
+    attachmentStorage = {
+      stageDelete: jest.fn().mockResolvedValue(null),
+      restoreStagedFile: jest.fn(),
+      finalizeStagedDelete: jest.fn(),
+    };
+    service = new UsersService(prisma, configService as any, attachmentStorage);
   });
 
   it('gets the current safe profile', async () => {
@@ -180,5 +190,69 @@ describe('UsersService', () => {
     await expect(
       service.deleteAccount(userId, { password: 'password123' }),
     ).resolves.toEqual({ message: 'Account deleted successfully' });
+    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: userId } });
+  });
+
+  it('keeps the unauthorized response for an incorrect account password', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: userId,
+      passwordHash: 'current-hash',
+    });
+    (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+    await expect(
+      service.deleteAccount(userId, { password: 'wrong-password' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('removes attachment files before deleting the account and finalizes after commit', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: userId,
+      passwordHash: 'current-hash',
+    });
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+    prisma.entryAttachment.findMany.mockResolvedValue([
+      { fileUrl: 'attachment-file' },
+    ]);
+    attachmentStorage.stageDelete.mockResolvedValue('staging-token');
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+    );
+
+    await service.deleteAccount(userId, { password: 'password123' });
+
+    expect(attachmentStorage.stageDelete).toHaveBeenCalledWith(
+      'attachment-file',
+    );
+    expect(attachmentStorage.finalizeStagedDelete).toHaveBeenCalledWith(
+      'staging-token',
+    );
+    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: userId } });
+  });
+
+  it('restores staged attachment files if account deletion fails', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: userId,
+      passwordHash: 'current-hash',
+    });
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+    prisma.entryAttachment.findMany.mockResolvedValue([
+      { fileUrl: 'attachment-file' },
+    ]);
+    attachmentStorage.stageDelete.mockResolvedValue('staging-token');
+    prisma.user.delete.mockRejectedValue(new Error('delete failed'));
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+    );
+
+    await expect(
+      service.deleteAccount(userId, { password: 'password123' }),
+    ).rejects.toThrow('delete failed');
+    expect(attachmentStorage.restoreStagedFile).toHaveBeenCalledWith(
+      'attachment-file',
+      'staging-token',
+    );
+    expect(attachmentStorage.finalizeStagedDelete).not.toHaveBeenCalled();
   });
 });

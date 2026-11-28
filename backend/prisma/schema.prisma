@@ -58,24 +58,26 @@ model User {
 }
 
 model Capsule {
-  id          String           @id @default(uuid()) @db.Uuid
-  ownerId     String           @map("owner_id") @db.Uuid
-  name        String
-  description String?
-  cover       String?
-  type        CapsuleType
-  opensAt     DateTime?        @map("opens_at")
-  closeAt     DateTime?        @map("close_at")
-  closedAt    DateTime?        @map("closed_at")
-  openedAt    DateTime?        @map("opened_at")
-  status      CapsuleStatus
-  createdAt   DateTime         @default(now()) @map("created_at")
-  updatedAt   DateTime         @updatedAt @map("updated_at")
-  owner       User             @relation("CapsuleOwner", fields: [ownerId], references: [id])
-  members     CapsuleMember[]
-  invitations InvitationLink[]
+  id             String                 @id @default(uuid()) @db.Uuid
+  ownerId        String                 @map("owner_id") @db.Uuid
+  name           String
+  description    String?
+  cover          String?
+  type           CapsuleType
+  opensAt        DateTime?              @map("opens_at")
+  closeAt        DateTime?              @map("close_at")
+  closedAt       DateTime?              @map("closed_at")
+  openedAt       DateTime?              @map("opened_at")
+  status         CapsuleStatus
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+  owner          User                   @relation("CapsuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members        CapsuleMember[]
+  invitations    InvitationLink[]
+  removedMembers CapsuleRemovedMember[]
 
   @@index([ownerId])
+  @@index([ownerId, createdAt])
   @@index([status, opensAt])
   @@index([status, closeAt])
   @@map("capsules")
@@ -91,19 +93,21 @@ model InvitationLink {
   maxUses    Int?             @map("max_uses")
   usageCount Int              @default(0) @map("usage_count")
   createdAt  DateTime         @default(now()) @map("created_at")
-  capsule    Capsule          @relation(fields: [capsuleId], references: [id])
-  creator    User             @relation("InvitationCreator", fields: [createdBy], references: [id])
+  capsule    Capsule          @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  creator    User             @relation("InvitationCreator", fields: [createdBy], references: [id], onDelete: Cascade)
 
   @@index([capsuleId])
+  @@index([capsuleId, createdAt])
   @@index([createdBy])
   @@index([status, expiresAt])
   @@map("invitation_links")
 }
 
 model CapsuleRemovedMember {
-  capsuleId String   @map("capsule_id") @db.Text
+  capsuleId String   @map("capsule_id") @db.Uuid
   userId    String   @map("user_id") @db.Uuid
   removedAt DateTime @default(now()) @map("removed_at")
+  capsule   Capsule  @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([capsuleId, userId])
@@ -117,12 +121,13 @@ model CapsuleMember {
   userId    String         @map("user_id") @db.Uuid
   role      MemberRole
   joinedAt  DateTime       @default(now()) @map("joined_at")
-  capsule   Capsule        @relation(fields: [capsuleId], references: [id])
-  user      User           @relation(fields: [userId], references: [id])
+  capsule   Capsule        @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   entries   CapsuleEntry[]
 
   @@unique([capsuleId, userId])
   @@index([capsuleId])
+  @@index([capsuleId, joinedAt])
   @@index([userId])
   @@map("capsule_members")
 }
@@ -133,10 +138,11 @@ model CapsuleEntry {
   text            String?
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
-  capsuleMember   CapsuleMember     @relation(fields: [capsuleMemberId], references: [id])
+  capsuleMember   CapsuleMember     @relation(fields: [capsuleMemberId], references: [id], onDelete: Cascade)
   attachments     EntryAttachment[]
 
   @@index([capsuleMemberId])
+  @@index([capsuleMemberId, createdAt])
   @@map("capsule_entries")
 }
 
@@ -151,7 +157,7 @@ model EntryAttachment {
   fileSize     Int            @map("file_size")
   duration     Int?
   createdAt    DateTime       @default(now()) @map("created_at")
-  entry        CapsuleEntry   @relation(fields: [entryId], references: [id])
+  entry        CapsuleEntry   @relation(fields: [entryId], references: [id], onDelete: Cascade)
   uploadedBy   User?          @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
 
   @@index([entryId])
@@ -168,7 +174,7 @@ model RefreshToken {
   revokedAt         DateTime?      @map("revoked_at")
   createdAt         DateTime       @default(now()) @map("created_at")
   lastUsedAt        DateTime?      @map("last_used_at")
-  user              User           @relation(fields: [userId], references: [id])
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   replacedBy        RefreshToken?  @relation("TokenRotation", fields: [replacedByTokenId], references: [id])
   replaces          RefreshToken[] @relation("TokenRotation")
 
