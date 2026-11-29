@@ -101,6 +101,43 @@ function validateOrigins(value: unknown): string {
   return origins.join(',');
 }
 
+function validateCorsOrigins(value: unknown): string {
+  const configuredOrigins = value ?? 'http://localhost:5173';
+  if (typeof configuredOrigins !== 'string') {
+    throw new Error('CORS_ORIGINS must be a comma-separated URL list');
+  }
+  const origins = configuredOrigins.trim()
+    ? configuredOrigins
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+    : ['http://localhost:5173'];
+
+  const normalizedOrigins = origins.map((origin) => {
+    let url: URL;
+    try {
+      url = new URL(origin);
+    } catch {
+      throw new Error(`CORS_ORIGINS contains an invalid origin: ${origin}`);
+    }
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.origin === 'null' ||
+      url.pathname !== '/' ||
+      url.search !== '' ||
+      url.hash !== '' ||
+      url.username !== '' ||
+      url.password !== ''
+    ) {
+      throw new Error(
+        `CORS_ORIGINS must contain only HTTP(S) origins: ${origin}`,
+      );
+    }
+    return url.origin;
+  });
+  return normalizedOrigins.join(',');
+}
+
 export function validateEnvironment(environment: Record<string, unknown>) {
   const requiredKeys = [
     'DATABASE_URL',
@@ -193,6 +230,7 @@ export function validateEnvironment(environment: Record<string, unknown>) {
   return {
     ...environment,
     ...requiredValues,
+    CORS_ORIGINS: validateCorsOrigins(environment.CORS_ORIGINS),
     PORT: port,
     BCRYPT_ROUNDS: bcryptRounds,
     MAX_CAPSULE_MEMBERS: maxCapsuleMembers,

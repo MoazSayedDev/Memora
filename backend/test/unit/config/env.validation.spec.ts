@@ -39,6 +39,7 @@ describe('validateEnvironment', () => {
       MAX_ATTACHMENT_VIDEO_SIZE_MB: 100,
       UPLOADS_DIR: 'uploads',
       TRUSTED_ORIGINS: '',
+      CORS_ORIGINS: 'http://localhost:5173',
     });
   });
 
@@ -50,6 +51,8 @@ describe('validateEnvironment', () => {
     ['MAX_ATTACHMENT_VIDEO_SIZE_MB', '2048'],
     ['REFRESH_TOKEN_COOKIE_SECURE', 'yes'],
     ['REFRESH_TOKEN_COOKIE_SAME_SITE', 'invalid'],
+    ['CORS_ORIGINS', 'http://localhost:5173/path'],
+    ['CORS_ORIGINS', 'not-an-origin'],
     ['JWT_REFRESH_EXPIRES_IN', 'never'],
     ['TRUST_PROXY', 'not-a-proxy'],
   ])('rejects invalid %s values', (key, value) => {
@@ -68,5 +71,14 @@ describe('validateEnvironment', () => {
         TRUST_PROXY: 'loopback, 10.0.0.0/8',
       }),
     ).not.toThrow();
+  });
+
+  it('normalizes a comma-separated CORS origin list', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        CORS_ORIGINS: ' https://memora.example, http://localhost:5173/ ',
+      }).CORS_ORIGINS,
+    ).toBe('https://memora.example,http://localhost:5173');
   });
 });
