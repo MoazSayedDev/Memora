@@ -1,0 +1,10 @@
+{
+  "description": "Create personal or shared time capsules with text, photos, videos, and files, then revisit your memories when they unlock on a chosen date.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
