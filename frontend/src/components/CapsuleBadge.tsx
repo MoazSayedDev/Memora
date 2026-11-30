@@ -1,7 +1,11 @@
-import type { Capsule } from "../types/memora";
+import type { Capsule, MockCapsule } from "../types/memora";
 import { useMemora } from "../state/MemoraContext";
 
-export default function CapsuleBadge({ capsule }: { capsule: Capsule }) {
+export default function CapsuleBadge({
+  capsule,
+}: {
+  capsule: Pick<Capsule | MockCapsule, "status">;
+}) {
   const { statusText } = useMemora();
 
   return (

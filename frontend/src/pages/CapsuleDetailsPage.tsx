@@ -44,7 +44,7 @@ export default function CapsuleDetailsPage() {
             </span>
           </div>
           <h1>{title(capsule)}</h1>
-          <p>{ar ? capsule.descriptionAr : capsule.description}</p>
+          <p>{capsule.description}</p>
         </div>
         {capsule.status === "Collecting" && (
           <button
@@ -70,10 +70,19 @@ export default function CapsuleDetailsPage() {
                   "ذكرياتك محفوظة بأمان. عُد في يوم الفتح لتكتشف ما بداخلها.",
                 )}
               </p>
-              <span className={days(capsule.date) <= 30 ? "soon" : ""}>
-                {t(`Opens in ${days(capsule.date)} days`, `تُفتح خلال ${days(capsule.date)} يومًا`)}
-              </span>
-              <div className="secondary">{dateText(capsule.date)}</div>
+              {capsule.openAt ? (
+                <>
+                  <span className={days(capsule.openAt) <= 30 ? "soon" : ""}>
+                    {t(
+                      `Opens in ${days(capsule.openAt)} days`,
+                      `تُفتح خلال ${days(capsule.openAt)} يومًا`,
+                    )}
+                  </span>
+                  <div className="secondary">{dateText(capsule.openAt)}</div>
+                </>
+              ) : (
+                <span>{t("No opening date set", "لم يُحدد تاريخ للفتح")}</span>
+              )}
             </div>
           ) : (
             <>
@@ -193,7 +202,7 @@ export default function CapsuleDetailsPage() {
                   ))}
                 </article>
               ))}
-              {capsule.id <= 6 && (
+              {Number(capsule.id) <= 6 && (
                 <article className="panel memory-entry">
                   <div className="memory-author">
                     <span className="profile-avatar small">S</span>
@@ -227,13 +236,15 @@ export default function CapsuleDetailsPage() {
               <Icon name="calendar" size={20} />
               <div>
                 <span>{t("Opening day", "يوم الفتح")}</span>
-                <strong>{dateText(capsule.date)}</strong>
+                <strong>
+                  {capsule.openAt ? dateText(capsule.openAt) : t("Not scheduled", "لم يُحدد موعد")}
+                </strong>
               </div>
             </div>
-            {capsule.closeDate && (
+            {capsule.closeAt && (
               <p className="secondary">
                 {t("Entries close: ", "تُغلق الإضافات: ")}
-                {dateText(capsule.closeDate)}
+                {dateText(capsule.closeAt)}
               </p>
             )}
             <p className="secondary">

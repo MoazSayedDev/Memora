@@ -186,7 +186,7 @@ export default function CapsuleDialogs() {
                 });
                 return;
               }
-              if (capsule.closeDate && value <= capsule.closeDate) {
+              if (capsule.closeAt && value <= capsule.closeAt) {
                 setErrors({
                   date: t(
                     "Opening day must be after entries close.",
@@ -196,7 +196,7 @@ export default function CapsuleDialogs() {
                 return;
               }
               setCapsules((prev) =>
-                prev.map((c) => (c.id === capsule.id ? { ...c, date: value } : c)),
+                prev.map((c) => (c.id === capsule.id ? { ...c, openAt: value } : c)),
               );
               setModal(null);
               notifyUser(t("Something wonderful is on the calendar.", "موعد جميل ينتظرك."));
@@ -208,7 +208,7 @@ export default function CapsuleDialogs() {
               type="date"
               placeholder=""
               required
-              defaultValue={capsule.date}
+              defaultValue={capsule.openAt ?? undefined}
             />
             <div className="modal-actions">
               <button type="button" className="button outline" onClick={() => setModal(null)}>

@@ -1,4 +1,4 @@
-import type { Capsule } from "../types/memora";
+import type { Capsule, MockCapsule } from "../types/memora";
 
 export const referenceDate = new Date();
 referenceDate.setHours(0, 0, 0, 0);
@@ -7,77 +7,80 @@ export function demoDate(offset: number) {
   date.setDate(date.getDate() + offset);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
-export const initialCapsules: Capsule[] = [
+export const initialCapsules: MockCapsule[] = [
   {
-    id: 1,
+    id: "1",
     title: "A little of life, lately",
-    ar: "شيء من الحياة، مؤخرًا",
     description: "The ordinary days we’ll want to remember.",
-    descriptionAr: "أيام عادية سنرغب في تذكّرها.",
     status: "Collecting",
-    date: demoDate(211),
+    openAt: demoDate(211),
     members: ["S"],
     entries: 12,
     type: "Personal",
   },
   {
-    id: 2,
+    id: "2",
     title: "Letters to our future selves",
-    ar: "رسائل إلى أنفسنا في المستقبل",
     description: "A few words for who we’re becoming.",
-    descriptionAr: "بعض الكلمات لمن سنصبح.",
     status: "Closed",
-    date: demoDate(12),
+    openAt: demoDate(12),
     members: ["S", "J", "M"],
     entries: 8,
     type: "Group",
   },
   {
-    id: 3,
+    id: "3",
     title: "Our summer, together",
-    ar: "صيفنا معًا",
     description: "Salt air, long evenings, and all of us.",
-    descriptionAr: "هواء البحر والأمسيات الطويلة ورفقتنا.",
     status: "Collecting",
-    date: demoDate(90),
+    openAt: demoDate(90),
     members: ["S", "J", "M", "A"],
     entries: 24,
     type: "Group",
   },
   {
-    id: 4,
+    id: "4",
     title: "Before we turned 30",
-    ar: "قبل أن نبلغ الثلاثين",
     description: "Small dreams. Big feelings. A whole decade.",
-    descriptionAr: "أحلام صغيرة، ومشاعر كبيرة، وعقد كامل.",
     status: "Open",
-    date: demoDate(-184),
+    openAt: demoDate(-184),
     members: ["S", "J"],
     entries: 18,
     type: "Group",
   },
   {
-    id: 5,
+    id: "5",
     title: "For a rainy day",
-    ar: "ليوم نحتاج فيه الدفء",
     description: "A collection of things that feel like home.",
-    descriptionAr: "مجموعة أشياء تشبه دفء البيت.",
     status: "Closed",
-    date: demoDate(212),
+    openAt: demoDate(212),
     members: ["S"],
     entries: 6,
     type: "Personal",
   },
   {
-    id: 6,
+    id: "6",
     title: "The beginning of us",
-    ar: "بدايتنا",
     description: "Keeping the very first chapters safe.",
-    descriptionAr: "نحتفظ بالفصول الأولى بأمان.",
     status: "Collecting",
-    date: demoDate(256),
+    openAt: demoDate(256),
     members: ["S", "J"],
     entries: 9,
     type: "Group",
   },
 ];
+
+export function adaptApiCapsuleToMock(capsule: Capsule): MockCapsule {
+  return {
+    id: capsule.id,
+    title: capsule.title,
+    description: capsule.description ?? "",
+    status: capsule.status,
+    openAt: capsule.openAt?.slice(0, 10) ?? null,
+    closeAt: capsule.closeAt?.slice(0, 10),
+    members: capsule.type === "GROUP" ? ["S", "J"] : ["S"],
+    entries: 0,
+    type: capsule.type === "GROUP" ? "Group" : "Personal",
+    isOwner: capsule.isOwner,
+  };
+}

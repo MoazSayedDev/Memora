@@ -6,14 +6,17 @@ import CapsulesPage from "./pages/CapsulesPage";
 import CapsuleDetailsPage from "./pages/CapsuleDetailsPage";
 import InvitationsPage from "./pages/InvitationsPage";
 import SettingsPage from "./pages/SettingsPage";
+import EmailLinkPage from "./pages/EmailLinkPage";
 import CapsuleDialogs from "./components/CapsuleDialogs";
 import Toast from "./components/Toast";
 
 function MemoraApp() {
-  const { ar, lang, auth, authLoading, page, capsule } = useMemora();
+  const { ar, lang, auth, authLoading, page, capsule, emailLink } = useMemora();
   return (
     <div className="app" dir={ar ? "rtl" : "ltr"} lang={lang}>
-      {authLoading ? (
+      {emailLink ? (
+        <EmailLinkPage />
+      ) : authLoading ? (
         <div>Loading...</div>
       ) : auth === "login" ? (
         <LoginPage />

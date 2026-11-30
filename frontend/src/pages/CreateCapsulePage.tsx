@@ -32,17 +32,15 @@ export default function CreateCapsulePage() {
     setCapsules((prev) => [
       ...prev,
       {
-        id: Date.now(),
+        id: String(Date.now()),
         title: titleValue,
-        ar: titleValue,
         description: String(data.get("description") || ""),
-        descriptionAr: String(data.get("description") || ""),
-        date,
-        closeDate,
+        openAt: date,
+        closeAt: closeDate || undefined,
         status: "Collecting",
         members: ["S"],
         entries: 0,
-        type: String(data.get("type")),
+        type: data.get("type") === "Group" ? "Group" : "Personal",
       },
     ]);
     setModal(null);

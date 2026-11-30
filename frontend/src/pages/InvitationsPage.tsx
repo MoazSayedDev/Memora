@@ -53,9 +53,8 @@ export default function InvitationsPage() {
                         ...prev,
                         {
                           ...initialCapsules[2],
-                          id: Date.now(),
+                          id: String(Date.now()),
                           title: invite,
-                          ar: invite,
                           entries: 0,
                           isOwner: false,
                         },

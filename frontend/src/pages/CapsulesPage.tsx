@@ -1,23 +1,86 @@
+import { useEffect, useState } from "react";
+import { ApiError } from "../api/client";
+import { listCapsules, type ApiCapsule } from "../api/capsules";
+import type { Capsule } from "../types/memora";
 import { useMemora } from "../state/MemoraContext";
 import Icon from "../components/Icon";
 import CapsuleBadge from "../components/CapsuleBadge";
-import AvatarGroup from "../components/AvatarGroup";
+
+const pageSize = 6;
+
+const statusByApi: Record<ApiCapsule["status"], Capsule["status"]> = {
+  DRAFT: "Draft",
+  COLLECTING: "Collecting",
+  CLOSED: "Closed",
+  OPEN: "Open",
+  CANCELLED: "Cancelled",
+};
+
+const apiStatusByFilter: Record<string, ApiCapsule["status"] | undefined> = {
+  "All capsules": undefined,
+  Collecting: "COLLECTING",
+  Closed: "CLOSED",
+  Open: "OPEN",
+};
+
+function toCapsule(capsule: ApiCapsule, userId: string): Capsule {
+  return {
+    ...capsule,
+    status: statusByApi[capsule.status],
+    isOwner: capsule.ownerId === userId,
+  };
+}
 
 export default function CapsulesPage() {
   const {
-    ar,
     t,
+    user,
     filter,
     setFilter,
-    capsules,
-    setSelected,
+    openApiCapsule,
     setEntryText,
     setAttachments,
     openModal,
     statusText,
     days,
-    title,
   } = useMemora();
+  const [page, setPage] = useState(1);
+  const [capsules, setCapsules] = useState<Capsule[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [retry, setRetry] = useState(0);
+
+  const status = apiStatusByFilter[filter] ?? undefined;
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    void listCapsules({ status, page, limit: pageSize })
+      .then((response) => {
+        if (!active) return;
+        setCapsules(response.items.map((capsule) => toCapsule(capsule, user?.id ?? "")));
+        setTotal(response.pagination.total);
+        setTotalPages(Math.max(1, response.pagination.totalPages));
+      })
+      .catch((requestError: unknown) => {
+        if (active) setError(requestError);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [status, page, retry, user?.id]);
+
+  const errorMessage =
+    error instanceof ApiError
+      ? error.status === 0
+        ? t("Cannot reach the server", "تعذر الاتصال بالخادم")
+        : error.message
+      : t("Something went wrong. Please try again.", "حدث خطأ. حاول مرة أخرى.");
 
   return (
     <>
@@ -44,87 +107,132 @@ export default function CapsulesPage() {
       </div>
       <div className="overview-line">
         <span>
-          <strong>{capsules.length}</strong> {t("capsules tucked away", "كبسولات محفوظة")}
-        </span>
-        <span className="overview-dot" />
-        <span>
-          <strong>{capsules.reduce((n, c) => n + c.entries, 0)}</strong>{" "}
-          {t("memories kept", "ذكرى محفوظة")}
+          <strong>{total}</strong> {t("capsules tucked away", "كبسولات محفوظة")}
         </span>
       </div>
       <div className="list-toolbar">
         <div className="tabs" role="tablist" aria-label={t("Filter capsules", "تصفية الكبسولات")}>
-          {["All capsules", "Collecting", "Closed", "Open"].map((f) => (
+          {["All capsules", "Collecting", "Closed", "Open"].map((item) => (
             <button
-              key={f}
+              key={item}
               role="tab"
-              aria-selected={filter === f}
-              className={filter === f ? "selected" : ""}
-              onClick={() => setFilter(f)}
+              aria-selected={filter === item}
+              className={filter === item ? "selected" : ""}
+              onClick={() => {
+                setFilter(item);
+                setPage(1);
+              }}
             >
-              {f === "All capsules" ? t("All capsules", "كل الكبسولات") : statusText(f)}
-              {f === "All capsules" && <span>{capsules.length}</span>}
+              {item === "All capsules" ? t("All capsules", "كل الكبسولات") : statusText(item)}
+              {item === "All capsules" && filter === "All capsules" && <span>{total}</span>}
             </button>
           ))}
         </div>
         <span className="sort-label">
           <Icon name="calendar" size={15} />
-          {t("Opening date", "تاريخ الفتح")}
+          {t("Recently added", "أضيفت مؤخرًا")}
         </span>
       </div>
-      <div className="capsule-grid">
-        {capsules
-          .filter((c) => filter === "All capsules" || c.status === filter)
-          .sort((a, b) => a.date.localeCompare(b.date))
-          .map((c) => (
+      {loading ? (
+        <div className="empty-state panel" role="status">
+          <p>{t("Loading capsules...", "جارٍ تحميل الكبسولات...")}</p>
+        </div>
+      ) : error !== null ? (
+        <div className="empty-state panel" role="alert">
+          <p className="error">{errorMessage}</p>
+          <button className="button outline" onClick={() => setRetry((value) => value + 1)}>
+            {t("Retry", "إعادة المحاولة")}
+          </button>
+        </div>
+      ) : capsules.length === 0 ? (
+        <div className="empty-state panel">
+          <Icon name="box" size={28} />
+          <h2>{t("Nothing tucked away just yet.", "لا توجد كبسولات محفوظة بعد.")}</h2>
+          <p>{t("Your capsules will find a home here.", "ستجد كبسولاتك مكانها هنا.")}</p>
+        </div>
+      ) : (
+        <div className="capsule-grid">
+          {capsules.map((capsule) => (
             <button
-              key={c.id}
-              className={`capsule-card ${c.status === "Closed" ? "is-locked" : ""}`}
+              key={capsule.id}
+              className={`capsule-card ${capsule.status === "Closed" ? "is-locked" : ""}`}
               onClick={() => {
-                setSelected(c.id);
+                openApiCapsule(capsule);
                 setEntryText("");
                 setAttachments([]);
               }}
             >
               <div className="card-top">
                 <div
-                  className={`icon-tile ${c.status === "Closed" && days(c.date) <= 30 ? "soon-tile" : ""}`}
+                  className={`icon-tile ${
+                    capsule.status === "Closed" &&
+                    capsule.openAt !== null &&
+                    days(capsule.openAt) <= 30
+                      ? "soon-tile"
+                      : ""
+                  }`}
                 >
                   <Icon
-                    name={c.status === "Closed" ? "lock" : c.status === "Open" ? "unlock" : "box"}
+                    name={
+                      capsule.status === "Closed"
+                        ? "lock"
+                        : capsule.status === "Open"
+                          ? "unlock"
+                          : "box"
+                    }
                     size={25}
                   />
                 </div>
-                <CapsuleBadge capsule={c} />
+                <CapsuleBadge capsule={capsule} />
               </div>
-              <h2>{title(c)}</h2>
-              <p className="card-description">{ar ? c.descriptionAr : c.description}</p>
+              <h2>{capsule.title}</h2>
+              <p className="card-description">{capsule.description ?? ""}</p>
               <div
-                className={`opening-info ${c.status !== "Open" && days(c.date) <= 30 ? "soon" : ""}`}
+                className={`opening-info ${
+                  capsule.status !== "Open" && capsule.openAt !== null && days(capsule.openAt) <= 30
+                    ? "soon"
+                    : ""
+                }`}
               >
-                <Icon name={c.status === "Open" ? "unlock" : "clock"} size={16} />
+                <Icon name={capsule.status === "Open" ? "unlock" : "clock"} size={16} />
                 <span>
-                  {c.status === "Open"
+                  {capsule.status === "Open"
                     ? t("Ready to rediscover", "جاهزة لتكتشفها مجددًا")
-                    : t(`Opens in ${days(c.date)} days`, `تُفتح خلال ${days(c.date)} يومًا`)}
-                </span>
-              </div>
-              <div className="card-bottom">
-                <div className="card-members">
-                  <AvatarGroup members={c.members} />
-                  <span>
-                    {c.members.length === 1
-                      ? t("Just you", "أنت فقط")
-                      : t(`${c.members.length} members`, `${c.members.length} أعضاء`)}
-                  </span>
-                </div>
-                <span className="entry-count">
-                  {c.entries} {t("memories", "ذكرى")}
+                    : capsule.openAt
+                      ? t(
+                          `Opens in ${days(capsule.openAt)} days`,
+                          `تُفتح خلال ${days(capsule.openAt)} يومًا`,
+                        )
+                      : capsule.status === "Draft"
+                        ? t("Not scheduled yet", "لم يُحدد موعد بعد")
+                        : t("No opening date set", "لم يُحدد تاريخ للفتح")}
                 </span>
               </div>
             </button>
           ))}
-      </div>
+        </div>
+      )}
+      {!loading && error === null && (
+        <div className="pagination-controls" aria-label={t("Capsule pages", "صفحات الكبسولات")}>
+          <button
+            className="button outline"
+            disabled={page <= 1}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+          >
+            <Icon name="arrow" size={15} />
+            {t("Previous", "السابق")}
+          </button>
+          <span>{t(`Page ${page} of ${totalPages}`, `الصفحة ${page} من ${totalPages}`)}</span>
+          <button
+            className="button outline"
+            disabled={page >= totalPages}
+            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+          >
+            {t("Next", "التالي")}
+            <Icon name="arrow" size={15} />
+          </button>
+        </div>
+      )}
       <div className="gentle-note">
         <div className="note-icon">
           <Icon name="lock" size={19} />

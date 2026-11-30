@@ -1,15 +1,22 @@
-export type Capsule = {
-  id: number;
+import type { ApiCapsule } from "../api/capsules";
+
+export type CapsuleStatus = "Collecting" | "Closed" | "Open" | "Draft" | "Cancelled";
+
+export type Capsule = Omit<ApiCapsule, "status"> & {
+  status: CapsuleStatus;
+  isOwner: boolean;
+};
+
+export type MockCapsule = {
+  id: string;
   title: string;
-  ar: string;
   description: string;
-  descriptionAr: string;
-  status: "Collecting" | "Closed" | "Open";
-  date: string;
+  status: CapsuleStatus;
+  openAt: string | null;
+  closeAt?: string;
   members: string[];
   entries: number;
-  type: string;
-  closeDate?: string;
+  type: "Personal" | "Group";
   isOwner?: boolean;
 };
 

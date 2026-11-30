@@ -1,10 +1,23 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { restoreSession, type AuthUser } from "../api/auth";
 import { setUnauthorizedHandler } from "../api/client";
-import { initialCapsules, referenceDate } from "../data/capsules";
-import type { Capsule, Entry } from "../types/memora";
+import { adaptApiCapsuleToMock, initialCapsules, referenceDate } from "../data/capsules";
+import type { Capsule, Entry, MockCapsule } from "../types/memora";
+
+type EmailLinkView = {
+  type: "verify-email" | "reset-password";
+  token: string | null;
+};
 
 function useMemoraState() {
+  const [emailLink, setEmailLink] = useState<EmailLinkView | null>(() => {
+    const { pathname, search } = window.location;
+    if (pathname !== "/verify-email" && pathname !== "/reset-password") return null;
+    return {
+      type: pathname === "/verify-email" ? "verify-email" : "reset-password",
+      token: new URLSearchParams(search).get("token"),
+    };
+  });
   const [lang, setLang] = useState<"en" | "ar">("en");
   const ar = lang === "ar";
   const t = (en: string, arabic: string) => (ar ? arabic : en);
@@ -12,17 +25,17 @@ function useMemoraState() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [filter, setFilter] = useState("All capsules");
-  const [capsules, setCapsules] = useState(initialCapsules);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [capsules, setCapsules] = useState<MockCapsule[]>(initialCapsules);
+  const [selected, setSelected] = useState<string | null>(null);
   const [modal, setModal] = useState<"create" | "invite" | "schedule" | "close" | null>(null);
   const [toast, setToast] = useState("");
   const [auth, setAuth] = useState<"login" | "register" | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [entryText, setEntryText] = useState("");
   const [attachments, setAttachments] = useState<string[]>([]);
-  const [entries, setEntries] = useState<Record<number, Entry[]>>({});
+  const [entries, setEntries] = useState<Record<string, Entry[]>>({});
   const [invites, setInvites] = useState(["The people who feel like home", "A year from now"]);
-  const [sentInvites, setSentInvites] = useState<Record<number, string[]>>({});
+  const [sentInvites, setSentInvites] = useState<Record<string, string[]>>({});
   const [name] = useState("Sarah Mitchell");
   const [email] = useState("sarah.mitchell@email.com");
   const [notify, setNotify] = useState(true);
@@ -46,9 +59,11 @@ function useMemoraState() {
       Collecting: t("Collecting", "قيد الجمع"),
       Closed: t("Closed", "مغلقة"),
       Open: t("Open", "مفتوحة"),
+      Draft: t("Draft", "مسودة"),
+      Cancelled: t("Cancelled", "ملغاة"),
     })[status];
   const dateText = (date: string) =>
-    new Date(date + "T12:00:00").toLocaleDateString(ar ? "ar" : "en-US", {
+    new Date(date.slice(0, 10) + "T12:00:00").toLocaleDateString(ar ? "ar" : "en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -56,10 +71,21 @@ function useMemoraState() {
   const days = (date: string) =>
     Math.max(
       0,
-      Math.round((new Date(date + "T00:00:00").getTime() - referenceDate.getTime()) / 86400000),
+      Math.round(
+        (new Date(date.slice(0, 10) + "T00:00:00").getTime() - referenceDate.getTime()) / 86400000,
+      ),
     );
-  const title = (c: Capsule) => (ar ? c.ar : c.title);
+  const title = (c: MockCapsule) => c.title;
+  const openApiCapsule = (capsule: Capsule) => {
+    const mockCapsule = adaptApiCapsuleToMock(capsule);
+    setCapsules((previous) =>
+      previous.some((item) => item.id === mockCapsule.id) ? previous : [...previous, mockCapsule],
+    );
+    setSelected(mockCapsule.id);
+  };
   return {
+    emailLink,
+    setEmailLink,
     lang,
     setLang,
     ar,
@@ -100,6 +126,7 @@ function useMemoraState() {
     setNotify,
     uploadRef,
     capsule,
+    openApiCapsule,
     notifyUser,
     navigate,
     openModal,
@@ -117,6 +144,12 @@ export function MemoraProvider({ children }: { children: ReactNode }) {
   const restorePromise = useRef<Promise<AuthUser | null> | null>(null);
 
   useEffect(() => {
+    if (value.emailLink) {
+      window.history.replaceState(null, "", "/");
+      value.setAuthLoading(false);
+      return () => setUnauthorizedHandler(null);
+    }
+
     setUnauthorizedHandler(() => {
       value.setUser(null);
       value.setAuth("login");

@@ -6,6 +6,22 @@
   --color-background: #faf7f2;
   --color-primary: #3d4a7a;
 }
+.pagination-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.pagination-controls button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.pagination-controls button:first-child svg {
+  transform: rotate(180deg);
+}
 @layer base {
   body {
     font-family: "Inter", sans-serif;
@@ -13,6 +29,14 @@
     background: #faf7f2;
     font-size: 16px;
     -webkit-font-smoothing: antialiased;
+  }
+  .forgot-password-link {
+    margin: 8px 0 0 auto;
+  }
+  .forgot-password-form {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
   }
   button,
   a,
@@ -446,6 +470,11 @@ main {
 }
 .badge.closed {
   color: var(--muted);
+}
+.badge.draft,
+.badge.cancelled {
+  color: var(--muted);
+  background: #faf7f2;
 }
 .status-dot {
   width: 4px;
@@ -882,6 +911,9 @@ main {
 }
 .empty-state p {
   color: var(--muted);
+}
+.empty-state .error {
+  color: #c0504d;
 }
 .settings-layout {
   display: grid;
