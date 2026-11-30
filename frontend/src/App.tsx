@@ -6,7 +6,9 @@ import CapsulesPage from "./pages/CapsulesPage";
 import CapsuleDetailsPage from "./pages/CapsuleDetailsPage";
 import InvitationsPage from "./pages/InvitationsPage";
 import SettingsPage from "./pages/SettingsPage";
-import EmailLinkPage from "./pages/EmailLinkPage";
+import VerifyEmailPage from "./pages/VerifyEmailPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import CapsuleDialogs from "./components/CapsuleDialogs";
 import Toast from "./components/Toast";
 
@@ -15,13 +17,19 @@ function MemoraApp() {
   return (
     <div className="app" dir={ar ? "rtl" : "ltr"} lang={lang}>
       {emailLink ? (
-        <EmailLinkPage />
+        emailLink.type === "verify-email" ? (
+          <VerifyEmailPage token={emailLink.token} />
+        ) : (
+          <ResetPasswordPage token={emailLink.token} />
+        )
       ) : authLoading ? (
         <div>Loading...</div>
       ) : auth === "login" ? (
         <LoginPage />
       ) : auth === "register" ? (
         <RegisterPage />
+      ) : auth === "forgot" ? (
+        <ForgotPasswordPage />
       ) : (
         <AppLayout>
           {page === "capsules" && (capsule ? <CapsuleDetailsPage /> : <CapsulesPage />)}

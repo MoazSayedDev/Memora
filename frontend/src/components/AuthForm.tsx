@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ApiError } from "../api/client";
-import { forgotPassword, login, register, resendVerification } from "../api/auth";
+import { login, register, resendVerification } from "../api/auth";
 import { useMemora } from "../state/MemoraContext";
 import Icon from "./Icon";
 import FormField from "./FormField";
@@ -11,11 +11,6 @@ export default function AuthForm({ mode: auth }: { mode: "login" | "register" })
   const [isResending, setIsResending] = useState(false);
   const [verificationRequired, setVerificationRequired] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState("");
-  const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState("");
-  const [forgotSubmitting, setForgotSubmitting] = useState(false);
-  const [forgotMessage, setForgotMessage] = useState("");
-  const [forgotError, setForgotError] = useState("");
 
   const apiErrorMessage = (error: unknown) => {
     if (!(error instanceof ApiError)) {
@@ -144,12 +139,7 @@ export default function AuthForm({ mode: auth }: { mode: "login" | "register" })
           <button
             type="button"
             className="text-button forgot-password-link"
-            aria-expanded={showForgotPassword}
-            onClick={() => {
-              setShowForgotPassword((visible) => !visible);
-              setForgotMessage("");
-              setForgotError("");
-            }}
+            onClick={() => setAuth("forgot")}
           >
             {t("Forgot password?", "هل نسيت كلمة المرور؟")}
           </button>
@@ -189,74 +179,6 @@ export default function AuthForm({ mode: auth }: { mode: "login" | "register" })
           </div>
         )}
       </form>
-      {auth === "login" && showForgotPassword && (
-        <form
-          noValidate
-          className="forgot-password-form"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (forgotSubmitting) return;
-            if (forgotEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(forgotEmail)) {
-              setForgotError(t("Enter a valid email address.", "أدخل بريدًا إلكترونيًا صحيحًا."));
-              setForgotMessage("");
-              return;
-            }
-            setForgotSubmitting(true);
-            setForgotError("");
-            setForgotMessage("");
-            try {
-              await forgotPassword(forgotEmail);
-              setForgotMessage(
-                t(
-                  "If the account exists, we sent an email",
-                  "إذا كان الحساب موجودًا، فقد أرسلنا رسالة إلكترونية",
-                ),
-              );
-            } catch (error) {
-              if (error instanceof ApiError && error.status === 429) {
-                setForgotError(
-                  t(
-                    "Too many attempts, try again in a minute",
-                    "محاولات كثيرة، حاول مجددًا بعد دقيقة",
-                  ),
-                );
-              } else if (error instanceof ApiError && error.status === 0) {
-                setForgotError(t("Cannot reach the server", "تعذر الاتصال بالخادم"));
-              } else {
-                setForgotError(
-                  error instanceof ApiError
-                    ? error.message
-                    : t("Something went wrong. Please try again.", "حدث خطأ. حاول مرة أخرى."),
-                );
-              }
-            } finally {
-              setForgotSubmitting(false);
-            }
-          }}
-        >
-          <label className="field">
-            <span>{t("Email address", "البريد الإلكتروني")}</span>
-            <input
-              type="email"
-              value={forgotEmail}
-              onChange={(event) => setForgotEmail(event.target.value)}
-              placeholder="you@example.com"
-              required
-            />
-          </label>
-          <button className="button outline full" type="submit" disabled={forgotSubmitting}>
-            {forgotSubmitting
-              ? t("Please wait...", "يرجى الانتظار...")
-              : t("Send reset link", "إرسال رابط التعيين")}
-          </button>
-          {forgotMessage && <p role="status">{forgotMessage}</p>}
-          {forgotError && (
-            <p className="error" role="alert">
-              {forgotError}
-            </p>
-          )}
-        </form>
-      )}
       <p className="auth-switch">
         {auth === "login"
           ? t("New to Memora?", "جديد في ميمورا؟")

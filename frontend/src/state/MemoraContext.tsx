@@ -30,7 +30,9 @@ function useMemoraState() {
   const [selected, setSelected] = useState<string | null>(null);
   const [modal, setModal] = useState<"create" | "invite" | "schedule" | "close" | null>(null);
   const [toast, setToast] = useState("");
-  const [auth, setAuth] = useState<"login" | "register" | null>(null);
+  const [auth, setAuth] = useState<"login" | "register" | "forgot" | null>(() =>
+    window.location.pathname === "/forgot-password" ? "forgot" : null,
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [entryText, setEntryText] = useState("");
   const [attachments, setAttachments] = useState<string[]>([]);
@@ -145,7 +147,7 @@ export function MemoraProvider({ children }: { children: ReactNode }) {
   const restorePromise = useRef<Promise<AuthUser | null> | null>(null);
 
   useEffect(() => {
-    if (value.emailLink) {
+    if (value.emailLink || window.location.pathname === "/forgot-password") {
       window.history.replaceState(null, "", "/");
       value.setAuthLoading(false);
       return () => setUnauthorizedHandler(null);
