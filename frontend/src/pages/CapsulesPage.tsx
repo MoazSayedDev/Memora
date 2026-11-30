@@ -5,16 +5,9 @@ import type { Capsule } from "../types/memora";
 import { useMemora } from "../state/MemoraContext";
 import Icon from "../components/Icon";
 import CapsuleBadge from "../components/CapsuleBadge";
+import { capsuleStatusByApi } from "../data/capsules";
 
 const pageSize = 6;
-
-const statusByApi: Record<ApiCapsule["status"], Capsule["status"]> = {
-  DRAFT: "Draft",
-  COLLECTING: "Collecting",
-  CLOSED: "Closed",
-  OPEN: "Open",
-  CANCELLED: "Cancelled",
-};
 
 const apiStatusByFilter: Record<string, ApiCapsule["status"] | undefined> = {
   "All capsules": undefined,
@@ -26,7 +19,7 @@ const apiStatusByFilter: Record<string, ApiCapsule["status"] | undefined> = {
 function toCapsule(capsule: ApiCapsule, userId: string): Capsule {
   return {
     ...capsule,
-    status: statusByApi[capsule.status],
+    status: capsuleStatusByApi[capsule.status],
     isOwner: capsule.ownerId === userId,
   };
 }
@@ -45,7 +38,7 @@ export default function CapsulesPage() {
     days,
   } = useMemora();
   const [page, setPage] = useState(1);
-  const [capsules, setCapsules] = useState<Capsule[]>([]);
+  const [apiCapsules, setApiCapsules] = useState<ApiCapsule[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -60,7 +53,7 @@ export default function CapsulesPage() {
     void listCapsules({ status, page, limit: pageSize })
       .then((response) => {
         if (!active) return;
-        setCapsules(response.items.map((capsule) => toCapsule(capsule, user?.id ?? "")));
+        setApiCapsules(response.items);
         setTotal(response.pagination.total);
         setTotalPages(Math.max(1, response.pagination.totalPages));
       })
@@ -81,6 +74,10 @@ export default function CapsulesPage() {
         ? t("Cannot reach the server", "تعذر الاتصال بالخادم")
         : error.message
       : t("Something went wrong. Please try again.", "حدث خطأ. حاول مرة أخرى.");
+  const capsules = apiCapsules.map((capsule) => ({
+    api: capsule,
+    view: toCapsule(capsule, user?.id ?? ""),
+  }));
 
   return (
     <>
@@ -152,12 +149,12 @@ export default function CapsulesPage() {
         </div>
       ) : (
         <div className="capsule-grid">
-          {capsules.map((capsule) => (
+          {capsules.map(({ api, view: capsule }) => (
             <button
               key={capsule.id}
               className={`capsule-card ${capsule.status === "Closed" ? "is-locked" : ""}`}
               onClick={() => {
-                openApiCapsule(capsule);
+                openApiCapsule(api);
                 setEntryText("");
                 setAttachments([]);
               }}

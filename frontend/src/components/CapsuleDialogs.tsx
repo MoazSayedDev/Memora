@@ -196,7 +196,9 @@ export default function CapsuleDialogs() {
                 return;
               }
               setCapsules((prev) =>
-                prev.map((c) => (c.id === capsule.id ? { ...c, openAt: value } : c)),
+                prev.map((c) =>
+                  c.id === capsule.id ? { ...c, openAt: value, hasLocalMetadataChanges: true } : c,
+                ),
               );
               setModal(null);
               notifyUser(t("Something wonderful is on the calendar.", "موعد جميل ينتظرك."));
@@ -229,7 +231,11 @@ export default function CapsuleDialogs() {
               className="button primary"
               onClick={() => {
                 setCapsules((prev) =>
-                  prev.map((c) => (c.id === selected ? { ...c, status: "Closed" } : c)),
+                  prev.map((c) =>
+                    c.id === selected
+                      ? { ...c, status: "Closed", hasLocalMetadataChanges: true }
+                      : c,
+                  ),
                 );
                 setModal(null);
                 notifyUser(

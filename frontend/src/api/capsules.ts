@@ -23,6 +23,14 @@ type ListCapsulesOptions = {
   limit: number;
 };
 
+export type CreateCapsuleInput = {
+  title: string;
+  description?: string;
+  type: ApiCapsule["type"];
+  openAt?: string;
+  closeAt?: string;
+};
+
 export function listCapsules({
   status,
   page,
@@ -31,4 +39,15 @@ export function listCapsules({
   const query = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (status) query.set("status", status);
   return apiFetch<Paginated<ApiCapsule>>(`/capsules?${query.toString()}`);
+}
+
+export function createCapsule(input: CreateCapsuleInput): Promise<ApiCapsule> {
+  return apiFetch<ApiCapsule>("/capsules", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getCapsule(id: string): Promise<ApiCapsule> {
+  return apiFetch<ApiCapsule>(`/capsules/${encodeURIComponent(id)}`);
 }

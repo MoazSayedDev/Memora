@@ -1,4 +1,5 @@
-import type { Capsule, MockCapsule } from "../types/memora";
+import type { ApiCapsule } from "../api/capsules";
+import type { CapsuleStatus, MockCapsule } from "../types/memora";
 
 export const referenceDate = new Date();
 referenceDate.setHours(0, 0, 0, 0);
@@ -70,17 +71,25 @@ export const initialCapsules: MockCapsule[] = [
   },
 ];
 
-export function adaptApiCapsuleToMock(capsule: Capsule): MockCapsule {
+export const capsuleStatusByApi: Record<ApiCapsule["status"], CapsuleStatus> = {
+  DRAFT: "Draft",
+  COLLECTING: "Collecting",
+  CLOSED: "Closed",
+  OPEN: "Open",
+  CANCELLED: "Cancelled",
+};
+
+export function adaptApiCapsuleToMock(capsule: ApiCapsule, userId: string): MockCapsule {
   return {
     id: capsule.id,
     title: capsule.title,
     description: capsule.description ?? "",
-    status: capsule.status,
+    status: capsuleStatusByApi[capsule.status],
     openAt: capsule.openAt?.slice(0, 10) ?? null,
     closeAt: capsule.closeAt?.slice(0, 10),
     members: capsule.type === "GROUP" ? ["S", "J"] : ["S"],
     entries: 0,
     type: capsule.type === "GROUP" ? "Group" : "Personal",
-    isOwner: capsule.isOwner,
+    isOwner: capsule.ownerId === userId,
   };
 }

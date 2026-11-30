@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { restoreSession, type AuthUser } from "../api/auth";
+import type { ApiCapsule } from "../api/capsules";
 import { setUnauthorizedHandler } from "../api/client";
 import { adaptApiCapsuleToMock, initialCapsules, referenceDate } from "../data/capsules";
-import type { Capsule, Entry, MockCapsule } from "../types/memora";
+import type { Entry, MockCapsule } from "../types/memora";
 
 type EmailLinkView = {
   type: "verify-email" | "reset-password";
@@ -76,8 +77,8 @@ function useMemoraState() {
       ),
     );
   const title = (c: MockCapsule) => c.title;
-  const openApiCapsule = (capsule: Capsule) => {
-    const mockCapsule = adaptApiCapsuleToMock(capsule);
+  const openApiCapsule = (capsule: ApiCapsule) => {
+    const mockCapsule = adaptApiCapsuleToMock(capsule, user?.id ?? "");
     setCapsules((previous) =>
       previous.some((item) => item.id === mockCapsule.id) ? previous : [...previous, mockCapsule],
     );

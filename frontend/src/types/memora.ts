@@ -18,6 +18,7 @@ export type MockCapsule = {
   entries: number;
   type: "Personal" | "Group";
   isOwner?: boolean;
+  hasLocalMetadataChanges?: boolean;
 };
 
 export type Entry = { text: string; files: string[]; date: string };

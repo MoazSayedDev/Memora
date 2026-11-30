@@ -1,11 +1,15 @@
+import { useEffect, useState } from "react";
+import { ApiError } from "../api/client";
+import { getCapsule, type ApiCapsule } from "../api/capsules";
 import { useMemora } from "../state/MemoraContext";
 import Icon from "../components/Icon";
 import CapsuleBadge from "../components/CapsuleBadge";
+import { adaptApiCapsuleToMock, capsuleStatusByApi } from "../data/capsules";
 
 export default function CapsuleDetailsPage() {
   const {
-    ar,
     t,
+    user,
     setCapsules,
     setSelected,
     errors,
@@ -24,29 +28,104 @@ export default function CapsuleDetailsPage() {
     openModal,
     dateText,
     days,
-    title,
   } = useMemora();
+  const [apiCapsule, setApiCapsule] = useState<ApiCapsule | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [retry, setRetry] = useState(0);
+  const capsuleId = capsule?.id;
+
+  useEffect(() => {
+    if (!capsuleId) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setApiCapsule(null);
+    void getCapsule(capsuleId)
+      .then((response) => {
+        if (!active) return;
+        setApiCapsule(response);
+        const apiMock = adaptApiCapsuleToMock(response, user?.id ?? "");
+        setCapsules((previous) =>
+          previous.map((current) =>
+            current.id !== response.id || current.hasLocalMetadataChanges
+              ? current
+              : { ...apiMock, entries: current.entries },
+          ),
+        );
+      })
+      .catch((requestError: unknown) => {
+        if (active) setError(requestError);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [capsuleId, retry, setCapsules, user?.id]);
+
   if (!capsule) return null;
+  const backButton = (
+    <button className="back-link" onClick={() => setSelected(null)}>
+      <Icon name="arrow" size={16} />
+      {t("All capsules", "كل الكبسولات")}
+    </button>
+  );
+  if (loading) {
+    return (
+      <>
+        {backButton}
+        <div className="empty-state panel" role="status">
+          <p>{t("Loading capsule...", "جارٍ تحميل الكبسولة...")}</p>
+        </div>
+      </>
+    );
+  }
+  if (error !== null || !apiCapsule) {
+    const notFound = error instanceof ApiError && error.status === 404;
+    const errorMessage = notFound
+      ? t("Capsule not found.", "لم يتم العثور على الكبسولة.")
+      : error instanceof ApiError
+        ? error.status === 0
+          ? t("Cannot reach the server", "تعذر الاتصال بالخادم")
+          : error.message
+        : t("Something went wrong. Please try again.", "حدث خطأ. حاول مرة أخرى.");
+    return (
+      <>
+        {backButton}
+        <div className="empty-state panel" role="alert">
+          <p className="error">{errorMessage}</p>
+          <button className="button outline" onClick={() => setRetry((value) => value + 1)}>
+            {t("Retry", "إعادة المحاولة")}
+          </button>
+        </div>
+      </>
+    );
+  }
+  const isOwner = apiCapsule.ownerId === user?.id;
+  const status = capsule.hasLocalMetadataChanges
+    ? capsule.status
+    : capsuleStatusByApi[apiCapsule.status];
+  const openAt = capsule.hasLocalMetadataChanges ? capsule.openAt : apiCapsule.openAt;
+  const closeAt = capsule.hasLocalMetadataChanges ? (capsule.closeAt ?? null) : apiCapsule.closeAt;
   return (
     <>
-      <button className="back-link" onClick={() => setSelected(null)}>
-        <Icon name="arrow" size={16} />
-        {t("All capsules", "كل الكبسولات")}
-      </button>
+      {backButton}
       <div className="page-heading detail-heading">
         <div>
           <div className="detail-badge">
-            <CapsuleBadge capsule={capsule} />
+            <CapsuleBadge capsule={{ ...capsule, status }} />
             <span className="secondary">
-              {capsule.type === "Personal"
+              {apiCapsule.type === "PERSONAL"
                 ? t("Personal capsule", "كبسولة شخصية")
                 : t("Group capsule", "كبسولة جماعية")}
             </span>
           </div>
-          <h1>{title(capsule)}</h1>
-          <p>{capsule.description}</p>
+          <h1>{apiCapsule.title}</h1>
+          <p>{apiCapsule.description ?? ""}</p>
         </div>
-        {capsule.status === "Collecting" && (
+        {status === "Collecting" && (
           <button
             className="button primary"
             onClick={() => document.getElementById("entry-text")?.focus()}
@@ -58,7 +137,7 @@ export default function CapsuleDetailsPage() {
       </div>
       <div className="detail-layout">
         <section className="timeline-area">
-          {capsule.status === "Closed" ? (
+          {status === "Closed" ? (
             <div className="locked-state panel">
               <div className="icon-tile">
                 <Icon name="lock" size={28} />
@@ -70,15 +149,12 @@ export default function CapsuleDetailsPage() {
                   "ذكرياتك محفوظة بأمان. عُد في يوم الفتح لتكتشف ما بداخلها.",
                 )}
               </p>
-              {capsule.openAt ? (
+              {openAt ? (
                 <>
-                  <span className={days(capsule.openAt) <= 30 ? "soon" : ""}>
-                    {t(
-                      `Opens in ${days(capsule.openAt)} days`,
-                      `تُفتح خلال ${days(capsule.openAt)} يومًا`,
-                    )}
+                  <span className={days(openAt) <= 30 ? "soon" : ""}>
+                    {t(`Opens in ${days(openAt)} days`, `تُفتح خلال ${days(openAt)} يومًا`)}
                   </span>
-                  <div className="secondary">{dateText(capsule.openAt)}</div>
+                  <div className="secondary">{dateText(openAt)}</div>
                 </>
               ) : (
                 <span>{t("No opening date set", "لم يُحدد تاريخ للفتح")}</span>
@@ -86,7 +162,7 @@ export default function CapsuleDetailsPage() {
             </div>
           ) : (
             <>
-              {capsule.status === "Collecting" && (
+              {status === "Collecting" && (
                 <form
                   noValidate
                   className="panel entry-form"
@@ -182,9 +258,6 @@ export default function CapsuleDetailsPage() {
               )}
               <div className="section-heading">
                 <h2>{t("The memories inside", "الذكريات بالداخل")}</h2>
-                <span className="secondary">
-                  {capsule.entries} {t("memories", "ذكرى")}
-                </span>
               </div>
               {(entries[capsule.id] || []).map((entry, i) => (
                 <article className="panel memory-entry" key={i}>
@@ -236,19 +309,17 @@ export default function CapsuleDetailsPage() {
               <Icon name="calendar" size={20} />
               <div>
                 <span>{t("Opening day", "يوم الفتح")}</span>
-                <strong>
-                  {capsule.openAt ? dateText(capsule.openAt) : t("Not scheduled", "لم يُحدد موعد")}
-                </strong>
+                <strong>{openAt ? dateText(openAt) : t("Not scheduled", "لم يُحدد موعد")}</strong>
               </div>
             </div>
-            {capsule.closeAt && (
+            {closeAt && (
               <p className="secondary">
                 {t("Entries close: ", "تُغلق الإضافات: ")}
-                {dateText(capsule.closeAt)}
+                {dateText(closeAt)}
               </p>
             )}
             <p className="secondary">
-              {capsule.status === "Open"
+              {status === "Open"
                 ? t(
                     "This capsule is open. Take your time looking back.",
                     "الكبسولة مفتوحة. خذ وقتك في استعادة الذكريات.",
@@ -258,7 +329,7 @@ export default function CapsuleDetailsPage() {
                     "حتى ذلك اليوم، ذكرياتك مخصصة للمستقبل.",
                   )}
             </p>
-            {capsule.status === "Collecting" && capsule.isOwner !== false && (
+            {status === "Collecting" && isOwner && (
               <div className="aside-actions">
                 <button className="text-button" onClick={() => openModal("schedule")}>
                   {t("Edit schedule", "تعديل الموعد")}
@@ -274,7 +345,6 @@ export default function CapsuleDetailsPage() {
           <div className="panel">
             <div className="section-heading">
               <h2>{t("Together in this", "معًا في هذه الذكرى")}</h2>
-              <span className="secondary">{capsule.members.length}</span>
             </div>
             {capsule.members.map((m, i) => (
               <div className="member-row" key={i}>
@@ -285,10 +355,10 @@ export default function CapsuleDetailsPage() {
                   </strong>
                   <span>
                     {i === 0
-                      ? capsule.isOwner === false
+                      ? !isOwner
                         ? t("You · Member", "أنت · عضو")
                         : t("You · Owner", "أنت · المالك")
-                      : i === 1 && capsule.isOwner === false
+                      : i === 1 && !isOwner
                         ? t("Owner", "المالك")
                         : t("Member", "عضو")}
                   </span>
@@ -304,7 +374,7 @@ export default function CapsuleDetailsPage() {
                 </div>
               </div>
             ))}
-            {capsule.type === "Group" && capsule.isOwner !== false && (
+            {apiCapsule.type === "GROUP" && isOwner && (
               <button className="button outline full" onClick={() => openModal("invite")}>
                 <Icon name="plus" size={15} />
                 {t("Invite someone", "دعوة شخص")}
