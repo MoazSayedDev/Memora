@@ -31,6 +31,11 @@ export type CreateCapsuleInput = {
   closeAt?: string;
 };
 
+export type UpdateCapsuleScheduleInput = {
+  openAt?: string | null;
+  closeAt?: string | null;
+};
+
 export function listCapsules({
   status,
   page,
@@ -50,4 +55,32 @@ export function createCapsule(input: CreateCapsuleInput): Promise<ApiCapsule> {
 
 export function getCapsule(id: string): Promise<ApiCapsule> {
   return apiFetch<ApiCapsule>(`/capsules/${encodeURIComponent(id)}`);
+}
+
+export function updateCapsuleSchedule(
+  id: string,
+  input: UpdateCapsuleScheduleInput,
+): Promise<ApiCapsule> {
+  return apiFetch<ApiCapsule>(`/capsules/${encodeURIComponent(id)}/schedule`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function closeCapsule(id: string): Promise<ApiCapsule> {
+  return apiFetch<ApiCapsule>(`/capsules/${encodeURIComponent(id)}/close`, {
+    method: "POST",
+  });
+}
+
+export function cancelCapsule(id: string): Promise<ApiCapsule> {
+  return apiFetch<ApiCapsule>(`/capsules/${encodeURIComponent(id)}/cancel`, {
+    method: "PATCH",
+  });
+}
+
+export function deleteCapsule(id: string): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(`/capsules/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }

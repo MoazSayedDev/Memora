@@ -25,18 +25,8 @@ function toCapsule(capsule: ApiCapsule, userId: string): Capsule {
 }
 
 export default function CapsulesPage() {
-  const {
-    t,
-    user,
-    filter,
-    setFilter,
-    openApiCapsule,
-    setEntryText,
-    setAttachments,
-    openModal,
-    statusText,
-    days,
-  } = useMemora();
+  const { t, user, filter, setFilter, openApiCapsule, setEntryText, openModal, statusText, days } =
+    useMemora();
   const [page, setPage] = useState(1);
   const [apiCapsules, setApiCapsules] = useState<ApiCapsule[]>([]);
   const [total, setTotal] = useState(0);
@@ -156,7 +146,6 @@ export default function CapsulesPage() {
               onClick={() => {
                 openApiCapsule(api);
                 setEntryText("");
-                setAttachments([]);
               }}
             >
               <div className="card-top">

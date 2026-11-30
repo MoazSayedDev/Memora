@@ -3,7 +3,7 @@ import { restoreSession, type AuthUser } from "../api/auth";
 import type { ApiCapsule } from "../api/capsules";
 import { setUnauthorizedHandler } from "../api/client";
 import { adaptApiCapsuleToMock, initialCapsules, referenceDate } from "../data/capsules";
-import type { Entry, MockCapsule } from "../types/memora";
+import type { MockCapsule } from "../types/memora";
 
 type EmailLinkView = {
   type: "verify-email" | "reset-password";
@@ -28,21 +28,21 @@ function useMemoraState() {
   const [filter, setFilter] = useState("All capsules");
   const [capsules, setCapsules] = useState<MockCapsule[]>(initialCapsules);
   const [selected, setSelected] = useState<string | null>(null);
-  const [modal, setModal] = useState<"create" | "invite" | "schedule" | "close" | null>(null);
+  const [modal, setModal] = useState<
+    "create" | "invite" | "schedule" | "close" | "cancel" | "delete" | null
+  >(null);
   const [toast, setToast] = useState("");
   const [auth, setAuth] = useState<"login" | "register" | "forgot" | null>(() =>
     window.location.pathname === "/forgot-password" ? "forgot" : null,
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [entryText, setEntryText] = useState("");
-  const [attachments, setAttachments] = useState<string[]>([]);
-  const [entries, setEntries] = useState<Record<string, Entry[]>>({});
+  const [refreshedCapsule, setRefreshedCapsule] = useState<ApiCapsule | null>(null);
   const [invites, setInvites] = useState(["The people who feel like home", "A year from now"]);
   const [sentInvites, setSentInvites] = useState<Record<string, string[]>>({});
   const [name] = useState("Sarah Mitchell");
   const [email] = useState("sarah.mitchell@email.com");
   const [notify, setNotify] = useState(true);
-  const uploadRef = useRef<HTMLInputElement>(null);
   const capsule = capsules.find((c) => c.id === selected);
   const notifyUser = (message: string) => {
     setToast(message);
@@ -86,6 +86,15 @@ function useMemoraState() {
     );
     setSelected(mockCapsule.id);
   };
+  const updateApiCapsule = (apiCapsule: ApiCapsule) => {
+    const updated = adaptApiCapsuleToMock(apiCapsule, user?.id ?? "");
+    setCapsules((previous) =>
+      previous.map((current) =>
+        current.id === apiCapsule.id ? { ...updated, entries: current.entries } : current,
+      ),
+    );
+    setRefreshedCapsule(apiCapsule);
+  };
   return {
     emailLink,
     setEmailLink,
@@ -115,10 +124,8 @@ function useMemoraState() {
     setErrors,
     entryText,
     setEntryText,
-    attachments,
-    setAttachments,
-    entries,
-    setEntries,
+    refreshedCapsule,
+    updateApiCapsule,
     invites,
     setInvites,
     sentInvites,
@@ -127,7 +134,6 @@ function useMemoraState() {
     email,
     notify,
     setNotify,
-    uploadRef,
     capsule,
     openApiCapsule,
     notifyUser,
