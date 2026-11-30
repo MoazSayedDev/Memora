@@ -34,7 +34,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);
 
-  const corsOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
+  const corsOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:8443')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
