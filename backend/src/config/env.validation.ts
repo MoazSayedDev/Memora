@@ -102,7 +102,8 @@ function validateOrigins(value: unknown): string {
 }
 
 function validateCorsOrigins(value: unknown): string {
-  const configuredOrigins = value ?? 'http://localhost:5173';
+  const configuredOrigins =
+    value ?? 'http://localhost:5173,http://localhost:8443';
   if (typeof configuredOrigins !== 'string') {
     throw new Error('CORS_ORIGINS must be a comma-separated URL list');
   }

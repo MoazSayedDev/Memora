@@ -39,7 +39,7 @@ describe('validateEnvironment', () => {
       MAX_ATTACHMENT_VIDEO_SIZE_MB: 100,
       UPLOADS_DIR: 'uploads',
       TRUSTED_ORIGINS: '',
-      CORS_ORIGINS: 'http://localhost:5173',
+      CORS_ORIGINS: 'http://localhost:5173,http://localhost:8443',
     });
   });
 
