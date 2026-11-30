@@ -8,6 +8,7 @@ type FormFieldProps = {
   placeholder?: string;
   required?: boolean;
   defaultValue?: string;
+  readOnly?: boolean;
 };
 
 export default function FormField({
@@ -17,6 +18,7 @@ export default function FormField({
   placeholder = "",
   required = false,
   defaultValue,
+  readOnly = false,
 }: FormFieldProps) {
   const { t, errors } = useMemora();
 
@@ -30,6 +32,7 @@ export default function FormField({
         name={name}
         type={type}
         required={required}
+        readOnly={readOnly}
         min={type === "date" ? demoDate(name === "closeDate" ? 0 : 1) : undefined}
         placeholder={placeholder}
         defaultValue={defaultValue}

@@ -1,4 +1,6 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { restoreSession, type AuthUser } from "../api/auth";
+import { setUnauthorizedHandler } from "../api/client";
 import { initialCapsules, referenceDate } from "../data/capsules";
 import type { Capsule, Entry } from "../types/memora";
 
@@ -7,6 +9,8 @@ function useMemoraState() {
   const ar = lang === "ar";
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   const [page, setPage] = useState("capsules");
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [filter, setFilter] = useState("All capsules");
   const [capsules, setCapsules] = useState(initialCapsules);
   const [selected, setSelected] = useState<number | null>(null);
@@ -19,8 +23,8 @@ function useMemoraState() {
   const [entries, setEntries] = useState<Record<number, Entry[]>>({});
   const [invites, setInvites] = useState(["The people who feel like home", "A year from now"]);
   const [sentInvites, setSentInvites] = useState<Record<number, string[]>>({});
-  const [name, setName] = useState("Sarah Mitchell");
-  const [email, setEmail] = useState("sarah.mitchell@email.com");
+  const [name] = useState("Sarah Mitchell");
+  const [email] = useState("sarah.mitchell@email.com");
   const [notify, setNotify] = useState(true);
   const uploadRef = useRef<HTMLInputElement>(null);
   const capsule = capsules.find((c) => c.id === selected);
@@ -62,6 +66,10 @@ function useMemoraState() {
     t,
     page,
     setPage,
+    user,
+    setUser,
+    authLoading,
+    setAuthLoading,
     filter,
     setFilter,
     capsules,
@@ -87,9 +95,7 @@ function useMemoraState() {
     sentInvites,
     setSentInvites,
     name,
-    setName,
     email,
-    setEmail,
     notify,
     setNotify,
     uploadRef,
@@ -108,6 +114,45 @@ const MemoraContext = createContext<ReturnType<typeof useMemoraState> | null>(nu
 
 export function MemoraProvider({ children }: { children: ReactNode }) {
   const value = useMemoraState();
+  const restorePromise = useRef<Promise<AuthUser | null> | null>(null);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      value.setUser(null);
+      value.setAuth("login");
+      value.setErrors({});
+    });
+
+    if (!restorePromise.current) {
+      restorePromise.current = restoreSession();
+    }
+    let active = true;
+    void restorePromise.current
+      .then((user) => {
+        if (!active) return;
+        value.setUser(user);
+        value.setAuth(user ? null : "login");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        value.setUser(null);
+        value.setAuth("login");
+        value.setToast(
+          error instanceof Error && error.message === "Network error"
+            ? value.t("Cannot reach the server", "تعذر الاتصال بالخادم")
+            : value.t("Unable to restore your session", "تعذر استعادة جلستك"),
+        );
+      })
+      .finally(() => {
+        if (active) value.setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+      setUnauthorizedHandler(null);
+    };
+  }, []);
+
   return <MemoraContext.Provider value={value}>{children}</MemoraContext.Provider>;
 }
 

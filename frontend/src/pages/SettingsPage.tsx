@@ -1,6 +1,7 @@
 import { useMemora } from "../state/MemoraContext";
 import Icon from "../components/Icon";
 import FormField from "../components/FormField";
+import { logout } from "../api/auth";
 
 export default function SettingsPage() {
   const {
@@ -9,14 +10,13 @@ export default function SettingsPage() {
     t,
     setAuth,
     setErrors,
-    name,
-    setName,
-    email,
-    setEmail,
+    user,
+    setUser,
     notify,
     setNotify,
     notifyUser,
   } = useMemora();
+  const username = user?.username ?? user?.name ?? "";
 
   return (
     <>
@@ -45,38 +45,16 @@ export default function SettingsPage() {
             )}
           </p>
         </div>
-        <form
-          noValidate
-          className="panel settings-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            if (!String(fd.get("name")).trim()) {
-              setErrors({ name: t("Please enter your name.", "أدخل اسمك.") });
-              return;
-            }
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(fd.get("email")))) {
-              setErrors({
-                email: t("Enter a valid email address.", "أدخل بريدًا إلكترونيًا صحيحًا."),
-              });
-              return;
-            }
-            setName(String(fd.get("name")).trim());
-            setEmail(String(fd.get("email")));
-            setErrors({});
-            notifyUser(
-              t("Your profile is updated for this preview.", "تم تحديث ملفك لهذه المعاينة."),
-            );
-          }}
-        >
-          <div className="settings-avatar profile-avatar">{name.charAt(0)}</div>
+        <div className="panel settings-form">
+          <div className="settings-avatar profile-avatar">{username.charAt(0)}</div>
           <FormField
-            label={t("Full name", "الاسم الكامل")}
-            name="name"
+            label={t("Username", "اسم المستخدم")}
+            name="username"
             type="text"
             placeholder=""
             required
-            defaultValue={name}
+            defaultValue={username}
+            readOnly
           />
           <FormField
             label={t("Email address", "البريد الإلكتروني")}
@@ -84,14 +62,10 @@ export default function SettingsPage() {
             type="email"
             placeholder=""
             required
-            defaultValue={email}
+            defaultValue={user?.email ?? ""}
+            readOnly
           />
-          <div className="form-end">
-            <button className="button primary" type="submit">
-              {t("Save changes", "حفظ التغييرات")}
-            </button>
-          </div>
-        </form>
+        </div>
         <div className="settings-label">
           <h2>{t("The little details", "التفاصيل الصغيرة")}</h2>
           <p>
@@ -144,9 +118,16 @@ export default function SettingsPage() {
         <div>
           <button
             className="text-button"
-            onClick={() => {
-              setAuth("login");
-              setErrors({});
+            onClick={async () => {
+              try {
+                await logout();
+              } catch {
+                notifyUser(t("Unable to log out. Please try again.", "تعذر تسجيل الخروج. حاول مرة أخرى."));
+              } finally {
+                setUser(null);
+                setAuth("login");
+                setErrors({});
+              }
             }}
           >
             <Icon name="logout" size={17} />

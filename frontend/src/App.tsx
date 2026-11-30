@@ -10,10 +10,12 @@ import CapsuleDialogs from "./components/CapsuleDialogs";
 import Toast from "./components/Toast";
 
 function MemoraApp() {
-  const { ar, lang, auth, page, capsule } = useMemora();
+  const { ar, lang, auth, authLoading, page, capsule } = useMemora();
   return (
     <div className="app" dir={ar ? "rtl" : "ltr"} lang={lang}>
-      {auth === "login" ? (
+      {authLoading ? (
+        <div>Loading...</div>
+      ) : auth === "login" ? (
         <LoginPage />
       ) : auth === "register" ? (
         <RegisterPage />

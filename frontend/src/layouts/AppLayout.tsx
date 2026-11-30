@@ -3,7 +3,8 @@ import Icon from "../components/Icon";
 import type { ReactNode } from "react";
 
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const { setLang, ar, t, page, invites, name, capsule, navigate, title } = useMemora();
+  const { setLang, ar, t, page, invites, user, capsule, navigate, title } = useMemora();
+  const username = user?.username ?? user?.name ?? "";
 
   return (
     <>
@@ -55,10 +56,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </p>
           </div>
           <button className="profile-button" onClick={() => navigate("settings")}>
-            <span className="profile-avatar">{name.charAt(0)}</span>
+            <span className="profile-avatar">{username.charAt(0)}</span>
             <span className="profile-copy">
-              <strong>{name}</strong>
-              <span>{t("Your personal space", "مساحتك الشخصية")}</span>
+              <strong>{username}</strong>
+              <span>{user?.email}</span>
             </span>
             <Icon name="chevron" size={15} />
           </button>
