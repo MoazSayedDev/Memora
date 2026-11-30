@@ -13,9 +13,14 @@ export class ApiError extends Error {
 
 let accessToken: string | null = null;
 let refreshPromise: Promise<string> | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+}
+
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn;
 }
 
 export function getAccessToken(): string | null {
@@ -50,6 +55,17 @@ function createRequestInit(options: RequestInit, token: string | null): RequestI
     headers,
     credentials: "include",
   };
+}
+
+async function fetchWithErrorHandling(url: URL, options: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new ApiError(0, "Network error");
+    }
+    throw error;
+  }
 }
 
 async function readResponseBody(response: Response): Promise<unknown> {
@@ -91,26 +107,30 @@ async function parseResponse<T>(response: Response): Promise<T> {
 }
 
 async function performRefresh(): Promise<string> {
-  const response = await fetch(
-    getApiUrl("/auth/refresh"),
-    createRequestInit({ method: "POST" }, null),
-  );
-  const body = await readResponseBody(response);
+  try {
+    const response = await fetchWithErrorHandling(
+      getApiUrl("/auth/refresh"),
+      createRequestInit({ method: "POST" }, null),
+    );
+    const body = await readResponseBody(response);
 
-  if (!response.ok) {
+    if (!response.ok) {
+      throw toApiError(response, body);
+    }
+
+    const refreshedToken =
+      isRecord(body) && typeof body.accessToken === "string" ? body.accessToken : null;
+    if (!refreshedToken) {
+      throw new ApiError(response.status, "Refresh response did not include an access token", body);
+    }
+
+    setAccessToken(refreshedToken);
+    return refreshedToken;
+  } catch (error) {
     setAccessToken(null);
-    throw toApiError(response, body);
+    unauthorizedHandler?.();
+    throw error;
   }
-
-  const refreshedToken =
-    isRecord(body) && typeof body.accessToken === "string" ? body.accessToken : null;
-  if (!refreshedToken) {
-    setAccessToken(null);
-    throw new ApiError(response.status, "Refresh response did not include an access token", body);
-  }
-
-  setAccessToken(refreshedToken);
-  return refreshedToken;
 }
 
 async function refreshAccessToken(): Promise<string> {
@@ -130,12 +150,14 @@ async function refreshAccessToken(): Promise<string> {
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const url = getApiUrl(path);
-  const request = () => fetch(url, createRequestInit(options, accessToken));
+  const request = () => fetchWithErrorHandling(url, createRequestInit(options, accessToken));
   const response = await request();
 
-  const endpoint = url.pathname.replace(/\/+$/, "");
-  const isAuthEndpoint = endpoint.endsWith("/auth/login") || endpoint.endsWith("/auth/refresh");
-  if (response.status !== 401 || isAuthEndpoint) {
+  const pathSegments = url.pathname.split("/").filter(Boolean);
+  const authIndex = pathSegments.lastIndexOf("auth");
+  const authPath = authIndex === -1 ? null : pathSegments.slice(authIndex);
+  const shouldSkipRefresh = authPath !== null && !(authPath.length === 2 && authPath[1] === "me");
+  if (response.status !== 401 || shouldSkipRefresh) {
     return parseResponse<T>(response);
   }
 
