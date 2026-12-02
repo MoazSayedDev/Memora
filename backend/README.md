@@ -1,98 +1,208 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Memora Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+The Memora backend is a NestJS API for a time-capsule application. Users create capsules, add text entries and attachments, invite members, schedule when capsules close and open, and manage their accounts.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Features
 
-## Description
+- Registration, login, refresh/logout, email verification, and password reset
+- Personal and group capsules with schedule, manual close, cancel, and delete operations
+- Text entries and image, video, audio, or document attachments
+- Invitation links, member roles, and member removal
+- Email templates for verification, password reset, invitations, joins, and opened capsules
+- Rate limiting on authentication endpoints
+- Swagger API documentation at `/api/docs`
+- Admin user management
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Tech stack
 
-## Project setup
+- NestJS 11 and TypeScript
+- Prisma 7 with PostgreSQL
+- Passport JWT authentication and bcrypt password hashing
+- Nodemailer
+- Nest Schedule and Nest Throttler
+- Swagger/OpenAPI
+- Multer and local filesystem attachment storage
+- Jest and Supertest
 
-```bash
-$ npm install
-```
+## Privacy rule
 
-## Compile and run the project
+While a capsule is not `OPEN`, users can see only entries and attachments belonging to themselves. Other members' entries and attachments are hidden. Once the capsule is `OPEN`, members of the capsule can view its entries and attachments.
 
-```bash
-# development
-$ npm run start
+## Capsule lifecycle
 
-# watch mode
-$ npm run start:dev
+Capsule statuses are defined exactly as follows:
 
-# production mode
-$ npm run start:prod
-```
+| Status | Meaning |
+| --- | --- |
+| `DRAFT` | Unscheduled personal capsule |
+| `COLLECTING` | Scheduled and accepting entries |
+| `CLOSED` | Collection has stopped and the capsule is waiting for its opening date |
+| `OPEN` | The capsule can be opened and viewed by members |
+| `CANCELLED` | The capsule was cancelled and cannot be reopened or rescheduled |
 
-## Run tests
+Scheduled closing and opening dates must include a timezone. The opening date must be later than the closing date. A `COLLECTING` capsule closes automatically at `closeAt` or can be closed manually by its owner. A closed capsule opens automatically at `opensAt`; a capsule with no closing date can open automatically at `opensAt`. Lifecycle checks run every minute.
 
-```bash
-# unit tests
-$ npm run test
+Entries and attachments can be changed only while the capsule is `DRAFT` or `COLLECTING`. Opened capsules cannot be cancelled or deleted. The delete operation is also restricted to owned capsules that contain no user-generated entries or attachments.
 
-# e2e tests
-$ npm run test:e2e
+## Getting started
 
-# test coverage
-$ npm run test:cov
-```
+### Requirements
 
-## Deployment
+- Node.js 24 or a compatible recent LTS release
+- npm
+- PostgreSQL 17 (or a compatible PostgreSQL server)
+- Docker and Docker Compose for the provided container setup
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+### Install
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Run commands from this directory:
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+cd backend
+npm ci
+npx prisma generate
+cp .env.example .env
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Fill in the required values in `.env` before starting the application.
 
-## Resources
+### Environment variables
 
-Check out a few resources that may come in handy when working with NestJS:
+| Name | Required | Description | Example |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Yes | PostgreSQL connection URL | `postgresql://memora:change_me@localhost:5433/memora_db?schema=public` |
+| `JWT_ACCESS_SECRET` | Yes | Secret used to sign access tokens | `replace_with_a_long_random_secret` |
+| `JWT_ACCESS_EXPIRES_IN` | Yes | Access-token duration (`s`, `m`, `h`, or `d`) | `15m` |
+| `JWT_REFRESH_SECRET` | Yes | Secret used to sign refresh tokens | `replace_with_another_long_random_secret` |
+| `JWT_REFRESH_EXPIRES_IN` | Yes | Refresh-token duration (`s`, `m`, `h`, or `d`) | `7d` |
+| `MAIL_HOST` | Yes | SMTP server host | `smtp.gmail.com` |
+| `MAIL_PORT` | Yes | SMTP server port | `587` |
+| `MAIL_USER` | Yes | SMTP username | `your-gmail-address@gmail.com` |
+| `MAIL_PASSWORD` | Yes | SMTP password or app password | `your-gmail-app-password` |
+| `MAIL_FROM` | Yes | Sender displayed in email | `Memora <your-gmail-address@gmail.com>` |
+| `FRONTEND_URL` | Yes | Frontend base URL used in email links | `http://localhost:5173` |
+| `ADMIN_EMAIL` | Yes | Initial admin account email | `memora@memora.com` |
+| `NODE_ENV` | No | Runtime environment | `development` |
+| `PORT` | No | API listen port; default `3000` | `3000` |
+| `TRUST_PROXY` | No | Express trust proxy setting; default `0` outside production | `0` |
+| `BCRYPT_ROUNDS` | No | bcrypt work factor from `10` to `14`; default `12` | `12` |
+| `REFRESH_TOKEN_COOKIE_NAME` | No | Refresh-token cookie name; default `memora_refresh` | `memora_refresh` |
+| `REFRESH_TOKEN_COOKIE_SECURE` | No | Set the refresh cookie as secure; default `false` | `false` |
+| `REFRESH_TOKEN_COOKIE_SAME_SITE` | No | Cookie SameSite value: `lax`, `strict`, or `none`; default `lax` | `lax` |
+| `CORS_ORIGINS` | No | Comma-separated allowed HTTP(S) origins | `http://localhost:5173,http://localhost:8443` |
+| `TRUSTED_ORIGINS` | No | Comma-separated trusted HTTP(S) origins | `http://localhost:3000,http://localhost:5173` |
+| `MAX_CAPSULE_MEMBERS` | No | Maximum members per capsule; default `50` | `50` |
+| `INVITATION_RETENTION_DAYS` | No | Invitation retention period; default `30` | `30` |
+| `UPLOADS_DIR` | No | Local attachment storage directory; default `uploads` | `./uploads` |
+| `MAX_ATTACHMENT_IMAGE_SIZE_MB` | No | Image size limit; default `10` | `10` |
+| `MAX_ATTACHMENT_DOCUMENT_SIZE_MB` | No | Document size limit; default `20` | `20` |
+| `MAX_ATTACHMENT_AUDIO_SIZE_MB` | No | Audio size limit; default `30` | `30` |
+| `MAX_ATTACHMENT_VIDEO_SIZE_MB` | No | Video size limit; default `100` | `100` |
+| `POSTGRES_USER` | Docker only | PostgreSQL container username | `memora` |
+| `POSTGRES_PASSWORD` | Docker only | PostgreSQL container password | `change_me` |
+| `POSTGRES_DB` | Docker only | PostgreSQL container database name | `memora_db` |
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+### Database setup
 
-## Support
+For a local PostgreSQL instance:
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+```bash
+npx prisma migrate dev
+```
 
-## Stay in touch
+To apply existing migrations in another environment:
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+```bash
+npx prisma migrate deploy
+```
 
-## License
+To use the provided Docker setup:
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+The Compose setup publishes PostgreSQL on host port `5433` and stores attachments and database data in named volumes. The Docker backend currently runs with the development watch command.
+
+### Run
+
+Development with watch mode:
+
+```bash
+npm run start:dev
+```
+
+Other development entry points:
+
+```bash
+npm start
+npm run start:debug
+```
+
+Production build and run:
+
+```bash
+npm run build
+npm run start:prod
+```
+
+Set `NODE_ENV=production` and valid production environment values before starting the production process.
+
+## Available scripts
+
+| Script | Command | Purpose |
+| --- | --- | --- |
+| `build` | `npm run build` | Compile the NestJS application |
+| `format` | `npm run format` | Format source and test TypeScript files |
+| `start` | `npm start` | Start the application |
+| `start:dev` | `npm run start:dev` | Start with file watching |
+| `start:debug` | `npm run start:debug` | Start in debug watch mode |
+| `start:prod` | `npm run start:prod` | Run the compiled `dist/main` entry point |
+| `admin:bootstrap` | `npm run admin:bootstrap` | Bootstrap an admin account from the configured environment |
+| `lint` | `npm run lint` | Lint TypeScript and apply ESLint fixes |
+| `test` | `npm test` | Run unit tests |
+| `test:unit` | `npm run test:unit` | Run unit tests serially |
+| `test:watch` | `npm run test:watch` | Run Jest in watch mode |
+| `test:cov` | `npm run test:cov` | Run tests with coverage |
+| `test:debug` | `npm run test:debug` | Start Jest with the Node inspector |
+| `test:e2e` | `npm run test:e2e` | Run the E2E Jest configuration |
+
+## Project structure
+
+```text
+src/
+├── app.module.ts
+├── main.ts
+├── modules/
+│   ├── admin/
+│   ├── attachments/
+│   ├── auth/
+│   ├── capsule-members/
+│   ├── capsules/
+│   ├── email/
+│   ├── entries/
+│   ├── invitations/
+│   └── users/
+├── common/
+├── config/
+└── prisma/
+```
+
+## Testing
+
+Unit tests are under `test/unit/`, and E2E tests are under `test/`. Run the main unit suite or a focused serial suite:
+
+```bash
+npm test
+npm run test:unit
+npm run test:cov
+```
+
+Run E2E tests separately:
+
+```bash
+npm run test:e2e
+```
+
+No GitHub Actions or other CI workflow configuration is currently included in this repository.
