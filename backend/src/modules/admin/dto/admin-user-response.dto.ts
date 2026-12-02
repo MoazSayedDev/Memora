@@ -16,6 +16,9 @@ export class AdminUserResponseDto {
   @ApiProperty()
   isEmailVerified!: boolean;
 
+  @ApiProperty()
+  isBlocked!: boolean;
+
   @ApiProperty({ format: 'date-time' })
   createdAt!: Date;
 }

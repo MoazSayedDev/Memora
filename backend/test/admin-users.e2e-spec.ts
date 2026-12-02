@@ -56,6 +56,7 @@ describe('Admin users endpoint (e2e)', () => {
             username: 'memora_admin',
             email: 'memora@memora.com',
             isEmailVerified: true,
+            isBlocked: false,
             createdAt: new Date('2026-01-01T00:00:00.000Z'),
           },
         ],

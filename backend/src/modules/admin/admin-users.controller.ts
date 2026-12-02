@@ -1,4 +1,16 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -10,6 +22,9 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { AdminUsersService } from './admin-users.service';
 import { ListAdminUsersDto } from './dto/list-admin-users.dto';
 import { AdminUsersListResponseDto } from './dto/admin-users-list-response.dto';
+import { CreateAdminUserDto } from './dto/create-admin-user.dto';
+import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
+import { BlockAdminUserDto } from './dto/block-admin-user.dto';
 
 @ApiTags('Admin Dashboard')
 @ApiBearerAuth()
@@ -38,5 +53,45 @@ export class AdminUsersController {
     @Query() query: ListAdminUsersDto,
   ) {
     return this.adminUsersService.listUsers(user.id, query);
+  }
+
+  @Post('users')
+  @ApiOperation({ summary: 'Create a user as the configured super admin' })
+  async createUser(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateAdminUserDto,
+  ) {
+    return this.adminUsersService.createUser(user.id, dto);
+  }
+
+  @Patch('users/:id')
+  @ApiOperation({ summary: 'Update a user as the configured super admin' })
+  async updateUser(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateAdminUserDto,
+  ) {
+    return this.adminUsersService.updateUser(user.id, id, dto);
+  }
+
+  @Patch('users/:id/block')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Block or unblock a user and revoke sessions when blocking' })
+  async blockUser(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: BlockAdminUserDto,
+  ) {
+    return this.adminUsersService.blockUser(user.id, id, dto.blocked);
+  }
+
+  @Delete('users/:id')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete a user as the configured super admin' })
+  async deleteUser(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.adminUsersService.deleteUser(user.id, id);
   }
 }

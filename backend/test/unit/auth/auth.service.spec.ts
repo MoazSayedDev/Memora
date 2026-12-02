@@ -238,6 +238,22 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('rejects login for a blocked account', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      ...safeUser,
+      passwordHash: 'password-hash',
+      isBlocked: true,
+    });
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+    await expect(
+      service.login({
+        email: 'user@memora.test',
+        password: 'password123',
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it('rotates a valid refresh token successfully', async () => {
     jwtService.verifyAsync.mockResolvedValue({
       sub: userId,

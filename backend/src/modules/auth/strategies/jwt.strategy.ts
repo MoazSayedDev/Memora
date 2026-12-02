@@ -48,6 +48,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Access session is invalid');
     }
 
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { isBlocked: true },
+    });
+    if (!user || user.isBlocked) {
+      throw new UnauthorizedException('Account is blocked');
+    }
+
     return { id: payload.sub };
   }
 }

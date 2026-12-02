@@ -15,6 +15,7 @@ describe('AdminUsersService', () => {
       username: 'memora_admin',
       email: 'memora@memora.com',
       isEmailVerified: true,
+      isBlocked: false,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
     },
   ];
@@ -60,6 +61,7 @@ describe('AdminUsersService', () => {
         username: true,
         email: true,
         isEmailVerified: true,
+        isBlocked: true,
         createdAt: true,
       },
       orderBy: { createdAt: 'desc' },

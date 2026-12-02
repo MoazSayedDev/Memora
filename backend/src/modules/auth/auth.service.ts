@@ -141,6 +141,9 @@ export class AuthService {
     if (!passwordMatches) {
       throw invalidCredentials();
     }
+    if (user.isBlocked) {
+      throw new UnauthorizedException('Account is blocked');
+    }
     if (!user.isEmailVerified) {
       throw new UnauthorizedException('Email address is not verified');
     }
@@ -210,6 +213,14 @@ export class AuthService {
             data: { revokedAt: now },
           });
         }
+        return { status: 'reuse' as const };
+      }
+
+      if (existing.user.isBlocked) {
+        await tx.refreshToken.updateMany({
+          where: { userId: payload.sub, revokedAt: null },
+          data: { revokedAt: now },
+        });
         return { status: 'reuse' as const };
       }
 
@@ -326,6 +337,9 @@ export class AuthService {
 
     if (!user) {
       throw new UnauthorizedException();
+    }
+    if (user.isBlocked) {
+      throw new UnauthorizedException('Account is blocked');
     }
 
     return this.toSafeUser(user);
