@@ -1,7 +1,12 @@
+/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unnecessary-type-assertion */
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CapsulesService } from '../../../src/modules/capsules/capsules.service';
 
 jest.mock('@prisma/client', () => ({
+  AttachmentType: { IMAGE: 'IMAGE' },
   CapsuleType: { PERSONAL: 'PERSONAL', GROUP: 'GROUP' },
   CapsuleStatus: {
     DRAFT: 'DRAFT',
@@ -18,7 +23,9 @@ jest.mock('../../../src/prisma/prisma.service', () => ({
 describe('CapsulesService', () => {
   const userId = '550e8400-e29b-41d4-a716-446655440000';
   const capsuleId = '550e8400-e29b-41d4-a716-446655440001';
+  let temporaryDirectory: string;
   let prisma: any;
+  let storage: any;
   let service: CapsulesService;
 
   const capsule = {
@@ -34,7 +41,8 @@ describe('CapsulesService', () => {
     updatedAt: new Date(),
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    temporaryDirectory = await mkdtemp(join(tmpdir(), 'memora-capsule-cover-'));
     prisma = {
       capsule: {
         create: jest.fn(),
@@ -51,7 +59,21 @@ describe('CapsulesService', () => {
       invitationLink: { deleteMany: jest.fn() },
       $transaction: jest.fn(),
     };
-    service = new CapsulesService(prisma);
+    storage = {
+      storeTempFile: jest.fn(),
+      getFilePath: jest.fn(),
+      openReadStream: jest.fn(),
+      stageDelete: jest.fn().mockResolvedValue(null),
+      restoreStagedFile: jest.fn(),
+      finalizeStagedDelete: jest.fn(),
+      delete: jest.fn(),
+      deleteTempFile: jest.fn(),
+    };
+    service = new CapsulesService(prisma, storage);
+  });
+
+  afterEach(async () => {
+    await rm(temporaryDirectory, { recursive: true, force: true });
   });
 
   it('creates a personal capsule and owner membership', async () => {
@@ -159,6 +181,143 @@ describe('CapsulesService', () => {
     await expect(service.findOne(userId, capsuleId)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('uploads a validated cover and returns the updated capsule', async () => {
+    const filePath = join(temporaryDirectory, 'cover.jpg');
+    await writeFile(filePath, Buffer.from([0xff, 0xd8, 0xff, 0x00]));
+    const file = {
+      path: filePath,
+      filename: 'cover.jpg',
+      originalname: 'cover.jpg',
+      mimetype: 'image/jpeg',
+      size: 4,
+    } as Express.Multer.File;
+    prisma.capsule.findFirst
+      .mockResolvedValueOnce({ id: capsuleId, cover: null })
+      .mockImplementationOnce(() => ({
+        ...capsule,
+        cover: prisma.capsule.updateMany.mock.calls[0][0].data.cover,
+      }));
+    prisma.capsule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+    );
+
+    const result = await service.uploadCover(userId, capsuleId, file);
+
+    expect(result.cover).toMatch(
+      new RegExp(`^/capsules/${capsuleId}/cover\\?key=`),
+    );
+    expect(storage.storeTempFile).toHaveBeenCalledWith(
+      filePath,
+      expect.stringMatching(/^[0-9a-f-]{36}\.jpg$/),
+    );
+    expect(storage.deleteTempFile).toHaveBeenCalledWith(filePath);
+  });
+
+  it('rejects a cover upload from a non-owner', async () => {
+    prisma.capsule.findFirst.mockResolvedValue(null);
+    const file = {
+      path: join(temporaryDirectory, 'cover.jpg'),
+      filename: 'cover.jpg',
+      originalname: 'cover.jpg',
+      mimetype: 'image/jpeg',
+      size: 4,
+    } as Express.Multer.File;
+
+    await expect(
+      service.uploadCover(userId, capsuleId, file),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(storage.storeTempFile).not.toHaveBeenCalled();
+    expect(storage.deleteTempFile).toHaveBeenCalledWith(file.path);
+  });
+
+  it('rejects unsupported and oversized cover images with clear errors', async () => {
+    prisma.capsule.findFirst.mockResolvedValue({ id: capsuleId, cover: null });
+    const invalidType = {
+      path: join(temporaryDirectory, 'cover.gif'),
+      filename: 'cover.gif',
+      originalname: 'cover.gif',
+      mimetype: 'image/gif',
+      size: 4,
+    } as Express.Multer.File;
+    await expect(
+      service.uploadCover(userId, capsuleId, invalidType),
+    ).rejects.toThrow('Cover must be a JPEG, PNG, or WebP image');
+
+    const oversized = {
+      ...invalidType,
+      originalname: 'cover.png',
+      mimetype: 'image/png',
+      size: 5 * 1024 * 1024 + 1,
+    };
+    await expect(
+      service.uploadCover(userId, capsuleId, oversized),
+    ).rejects.toThrow('Cover image must not exceed 5 MB');
+    expect(storage.storeTempFile).not.toHaveBeenCalled();
+  });
+
+  it('replaces an existing cover and removes the old stored file', async () => {
+    const filePath = join(temporaryDirectory, 'cover.webp');
+    await writeFile(filePath, Buffer.from('RIFF0000WEBP'));
+    const oldKey = '550e8400-e29b-41d4-a716-446655440002.jpg';
+    const file = {
+      path: filePath,
+      filename: 'cover.webp',
+      originalname: 'cover.webp',
+      mimetype: 'image/webp',
+      size: 12,
+    } as Express.Multer.File;
+    prisma.capsule.findFirst
+      .mockResolvedValueOnce({
+        id: capsuleId,
+        cover: `/capsules/${capsuleId}/cover?key=${oldKey}`,
+      })
+      .mockImplementationOnce(() => ({
+        ...capsule,
+        cover: prisma.capsule.updateMany.mock.calls[0][0].data.cover,
+      }));
+    prisma.capsule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+    );
+    storage.stageDelete.mockResolvedValue('staging-token');
+
+    await service.uploadCover(userId, capsuleId, file);
+
+    expect(storage.stageDelete).toHaveBeenCalledWith(oldKey);
+    expect(storage.finalizeStagedDelete).toHaveBeenCalledWith('staging-token');
+  });
+
+  it('deletes only an owned capsule cover and returns the updated capsule', async () => {
+    const oldKey = '550e8400-e29b-41d4-a716-446655440002.png';
+    prisma.capsule.findFirst
+      .mockResolvedValueOnce({
+        id: capsuleId,
+        cover: `/capsules/${capsuleId}/cover?key=${oldKey}`,
+      })
+      .mockResolvedValueOnce({ ...capsule, cover: null });
+    prisma.capsule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+    );
+    storage.stageDelete.mockResolvedValue('staging-token');
+
+    await expect(
+      service.deleteCover(userId, capsuleId),
+    ).resolves.toHaveProperty('cover', null);
+    expect(storage.stageDelete).toHaveBeenCalledWith(oldKey);
+    expect(storage.finalizeStagedDelete).toHaveBeenCalledWith('staging-token');
+  });
+
+  it('rejects deleting a cover from a non-owner', async () => {
+    prisma.capsule.findFirst.mockResolvedValue(null);
+
+    await expect(service.deleteCover(userId, capsuleId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(storage.stageDelete).not.toHaveBeenCalled();
   });
 
   it('prevents updating another owner capsule', async () => {

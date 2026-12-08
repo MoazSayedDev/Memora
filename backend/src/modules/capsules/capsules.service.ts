@@ -1,13 +1,26 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { CapsuleStatus, CapsuleType, Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  ATTACHMENT_STORAGE,
+  type AttachmentStorage,
+} from '../attachments/attachment-storage.interface';
 import { CreateCapsuleDto } from './dto/create-capsule.dto';
 import { ListCapsulesDto } from './dto/list-capsules.dto';
 import { UpdateCapsuleDto } from './dto/update-capsule.dto';
+import {
+  assertCoverImageSignature,
+  assertCoverImageSize,
+  assertCoverImageType,
+} from './cover-image-validation';
 
 const capsuleMetadataSelect = {
   id: true,
@@ -27,12 +40,15 @@ const capsuleMetadataSelect = {
 
 @Injectable()
 export class CapsulesService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(CapsulesService.name);
 
-  async create(
-    userId: string,
-    dto: CreateCapsuleDto,
-  ) {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(ATTACHMENT_STORAGE)
+    private readonly storage: AttachmentStorage,
+  ) {}
+
+  async create(userId: string, dto: CreateCapsuleDto) {
     const openingDateValue = this.resolveOpeningDateValue(
       dto.openAt,
       dto.openingDate,
@@ -77,10 +93,7 @@ export class CapsulesService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const where: Prisma.CapsuleWhereInput = {
-      OR: [
-        { ownerId: userId },
-        { members: { some: { userId } } },
-      ],
+      OR: [{ ownerId: userId }, { members: { some: { userId } } }],
       ...(query.status ? { status: query.status } : {}),
       ...(query.type ? { type: query.type } : {}),
     };
@@ -111,10 +124,7 @@ export class CapsulesService {
     const capsule = await this.prisma.capsule.findFirst({
       where: {
         id: capsuleId,
-        OR: [
-          { ownerId: userId },
-          { members: { some: { userId } } },
-        ],
+        OR: [{ ownerId: userId }, { members: { some: { userId } } }],
       },
       select: capsuleMetadataSelect,
     });
@@ -124,11 +134,200 @@ export class CapsulesService {
     return this.mapMetadata(capsule);
   }
 
-  async update(
+  async uploadCover(
     userId: string,
     capsuleId: string,
-    dto: UpdateCapsuleDto,
+    file?: Express.Multer.File,
   ) {
+    if (!file) {
+      throw new BadRequestException('A cover image is required');
+    }
+
+    let storedKey: string | undefined;
+    let oldCoverKey: string | null = null;
+    let stagingToken: string | null = null;
+    try {
+      const capsule = await this.prisma.capsule.findFirst({
+        where: { id: capsuleId, ownerId: userId },
+        select: { id: true, cover: true },
+      });
+      if (!capsule) {
+        throw new NotFoundException('Capsule not found');
+      }
+
+      assertCoverImageType(file.originalname, file.mimetype);
+      assertCoverImageSize(file.size);
+      await assertCoverImageSignature(file.path, file.originalname);
+
+      storedKey = `${randomUUID()}${extname(file.originalname).toLowerCase()}`;
+      await this.storage.storeTempFile(file.path, storedKey);
+      oldCoverKey = this.getStoredCoverKey(capsuleId, capsule.cover);
+      if (oldCoverKey) {
+        stagingToken = await this.storage.stageDelete(oldCoverKey);
+      }
+
+      const coverUrl = this.createCoverUrl(capsuleId, storedKey);
+      const updatedCapsule = await this.prisma.$transaction(async (tx) => {
+        const result = await tx.capsule.updateMany({
+          where: {
+            id: capsuleId,
+            ownerId: userId,
+            cover: capsule.cover,
+          },
+          data: { cover: coverUrl },
+        });
+        if (result.count === 0) {
+          throw new BadRequestException(
+            'Capsule cover changed; refresh and try again',
+          );
+        }
+        const updated = await tx.capsule.findFirst({
+          where: { id: capsuleId, ownerId: userId },
+          select: capsuleMetadataSelect,
+        });
+        if (!updated) {
+          throw new NotFoundException('Capsule not found');
+        }
+        return this.mapMetadata(updated);
+      });
+
+      if (stagingToken) {
+        await this.finalizeStagedCoverDelete(stagingToken, oldCoverKey);
+      }
+      return updatedCapsule;
+    } catch (error) {
+      if (stagingToken && oldCoverKey) {
+        try {
+          await this.storage.restoreStagedFile(oldCoverKey, stagingToken);
+        } catch (restoreError) {
+          this.logger.error(
+            `Failed to restore capsule cover for ${capsuleId}`,
+            restoreError instanceof Error
+              ? restoreError.stack
+              : String(restoreError),
+          );
+        }
+      }
+      if (storedKey) {
+        try {
+          await this.storage.delete(storedKey);
+        } catch (cleanupError) {
+          this.logger.error(
+            `Failed to clean up capsule cover ${storedKey}`,
+            cleanupError instanceof Error
+              ? cleanupError.stack
+              : String(cleanupError),
+          );
+        }
+      }
+      throw error;
+    } finally {
+      try {
+        await this.storage.deleteTempFile(file.path);
+      } catch (cleanupError) {
+        this.logger.error(
+          `Failed to clean up temporary capsule cover ${file.filename}`,
+          cleanupError instanceof Error
+            ? cleanupError.stack
+            : String(cleanupError),
+        );
+      }
+    }
+  }
+
+  async deleteCover(userId: string, capsuleId: string) {
+    const capsule = await this.prisma.capsule.findFirst({
+      where: { id: capsuleId, ownerId: userId },
+      select: { id: true, cover: true },
+    });
+    if (!capsule) {
+      throw new NotFoundException('Capsule not found');
+    }
+    if (!capsule.cover) {
+      return this.findOwnedMetadata(capsuleId, userId);
+    }
+
+    const oldCoverKey = this.getStoredCoverKey(capsuleId, capsule.cover);
+    const stagingToken = oldCoverKey
+      ? await this.storage.stageDelete(oldCoverKey)
+      : null;
+    let updatedCapsule: ReturnType<typeof this.mapMetadata>;
+    try {
+      updatedCapsule = await this.prisma.$transaction(async (tx) => {
+        const result = await tx.capsule.updateMany({
+          where: {
+            id: capsuleId,
+            ownerId: userId,
+            cover: capsule.cover,
+          },
+          data: { cover: null },
+        });
+        if (result.count === 0) {
+          throw new BadRequestException(
+            'Capsule cover changed; refresh and try again',
+          );
+        }
+        const updated = await tx.capsule.findFirst({
+          where: { id: capsuleId, ownerId: userId },
+          select: capsuleMetadataSelect,
+        });
+        if (!updated) {
+          throw new NotFoundException('Capsule not found');
+        }
+        return this.mapMetadata(updated);
+      });
+    } catch (error) {
+      if (stagingToken && oldCoverKey) {
+        try {
+          await this.storage.restoreStagedFile(oldCoverKey, stagingToken);
+        } catch (restoreError) {
+          this.logger.error(
+            `Failed to restore capsule cover for ${capsuleId}`,
+            restoreError instanceof Error
+              ? restoreError.stack
+              : String(restoreError),
+          );
+        }
+      }
+      throw error;
+    }
+
+    if (stagingToken) {
+      await this.finalizeStagedCoverDelete(stagingToken, oldCoverKey);
+    }
+    return updatedCapsule;
+  }
+
+  async getCover(userId: string, capsuleId: string) {
+    const capsule = await this.prisma.capsule.findFirst({
+      where: {
+        id: capsuleId,
+        OR: [{ ownerId: userId }, { members: { some: { userId } } }],
+      },
+      select: { cover: true },
+    });
+    if (!capsule) {
+      throw new NotFoundException('Capsule not found');
+    }
+    const storageKey = this.getStoredCoverKey(capsuleId, capsule.cover);
+    if (!storageKey) {
+      throw new NotFoundException('Capsule cover not found');
+    }
+
+    try {
+      return {
+        stream: await this.storage.openReadStream(storageKey),
+        mimeType: this.getCoverMimeType(storageKey),
+      };
+    } catch (error) {
+      if (this.getErrorCode(error) === 'ENOENT') {
+        throw new NotFoundException('Capsule cover not found');
+      }
+      throw error;
+    }
+  }
+
+  async update(userId: string, capsuleId: string, dto: UpdateCapsuleDto) {
     if (Object.keys(dto).length === 0) {
       throw new BadRequestException('At least one capsule field is required');
     }
@@ -286,6 +485,74 @@ export class CapsulesService {
       throw new NotFoundException('Capsule not found');
     }
     return this.mapMetadata(capsule);
+  }
+
+  private createCoverUrl(capsuleId: string, storageKey: string) {
+    return `/capsules/${capsuleId}/cover?key=${encodeURIComponent(storageKey)}`;
+  }
+
+  private getStoredCoverKey(capsuleId: string, cover: string | null) {
+    if (!cover) {
+      return null;
+    }
+
+    try {
+      const url = new URL(cover, 'http://memora.local');
+      if (
+        url.origin !== 'http://memora.local' ||
+        url.pathname !== `/capsules/${capsuleId}/cover`
+      ) {
+        return null;
+      }
+      const storageKey = url.searchParams.get('key');
+      return storageKey &&
+        /^[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(storageKey)
+        ? storageKey
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private getCoverMimeType(storageKey: string) {
+    const extension = extname(storageKey).toLowerCase();
+    switch (extension) {
+      case '.jpg':
+      case '.jpeg':
+        return 'image/jpeg';
+      case '.png':
+        return 'image/png';
+      case '.webp':
+        return 'image/webp';
+      default:
+        throw new NotFoundException('Capsule cover not found');
+    }
+  }
+
+  private async finalizeStagedCoverDelete(
+    stagingToken: string,
+    storageKey: string | null,
+  ) {
+    try {
+      await this.storage.finalizeStagedDelete(stagingToken);
+    } catch (error) {
+      this.logger.error(
+        `Failed to finalize capsule cover deletion for ${storageKey}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  private getErrorCode(error: unknown) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      typeof error.code === 'string'
+    ) {
+      return error.code;
+    }
+    return undefined;
   }
 
   private resolveOpeningDateValue(

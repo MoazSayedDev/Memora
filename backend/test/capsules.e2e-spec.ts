@@ -16,6 +16,7 @@ import { CapsuleLifecycleService } from '../src/modules/capsules/capsule-lifecyc
 
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('@prisma/client', () => ({
+  AttachmentType: { IMAGE: 'IMAGE' },
   CapsuleType: { PERSONAL: 'PERSONAL', GROUP: 'GROUP' },
   CapsuleStatus: {
     DRAFT: 'DRAFT',
@@ -63,6 +64,11 @@ describe('Capsules endpoints (e2e)', () => {
       id: '550e8400-e29b-41d4-a716-446655440001',
       title: 'Summer',
     }),
+    uploadCover: jest.fn().mockResolvedValue({
+      cover:
+        '/capsules/550e8400-e29b-41d4-a716-446655440001/cover?key=cover.jpg',
+    }),
+    deleteCover: jest.fn().mockResolvedValue({ cover: null }),
     update: jest.fn().mockResolvedValue({ title: 'Updated' }),
     cancel: jest.fn().mockResolvedValue({ status: 'CANCELLED' }),
     remove: jest.fn().mockResolvedValue({
@@ -154,6 +160,37 @@ describe('Capsules endpoints (e2e)', () => {
         expect(body).not.toHaveProperty('entries');
         expect(body).not.toHaveProperty('attachments');
       });
+  });
+
+  it('uploads and deletes an owned capsule cover', async () => {
+    const capsuleId = '550e8400-e29b-41d4-a716-446655440001';
+    const coverFile = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    await request(app.getHttpServer())
+      .post(`/capsules/${capsuleId}/cover`)
+      .set('Authorization', 'Bearer valid-access-token')
+      .attach('cover', coverFile, {
+        filename: 'cover.jpg',
+        contentType: 'image/jpeg',
+      })
+      .expect(201)
+      .expect((response) => {
+        const cover = (response.body as { cover: string }).cover;
+        expect(cover).toContain(`/capsules/${capsuleId}/cover?key=`);
+      });
+    expect(service.uploadCover).toHaveBeenCalledWith(
+      '550e8400-e29b-41d4-a716-446655440000',
+      capsuleId,
+      expect.objectContaining({ originalname: 'cover.jpg' }),
+    );
+
+    await request(app.getHttpServer())
+      .delete(`/capsules/${capsuleId}/cover`)
+      .set('Authorization', 'Bearer valid-access-token')
+      .expect(200);
+    expect(service.deleteCover).toHaveBeenCalledWith(
+      '550e8400-e29b-41d4-a716-446655440000',
+      capsuleId,
+    );
   });
 
   it('updates an owned capsule', async () => {
