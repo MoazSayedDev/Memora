@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -180,6 +181,7 @@ describe('UsersService', () => {
   it('deletes an account after password confirmation', async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: userId,
+      email: 'user@memora.test',
       passwordHash: 'current-hash',
     });
     (bcrypt.compare as jest.Mock).mockResolvedValue(true);
@@ -193,9 +195,27 @@ describe('UsersService', () => {
     expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: userId } });
   });
 
+  it('rejects deleting the super admin account', async () => {
+    (bcrypt.compare as jest.Mock).mockClear();
+    prisma.user.findUnique.mockResolvedValue({
+      id: userId,
+      email: 'memora@memora.com',
+      passwordHash: 'current-hash',
+    });
+
+    await expect(
+      service.deleteAccount(userId, { password: 'password123' }),
+    ).rejects.toThrow(
+      new ForbiddenException('Super admin cannot delete their own account'),
+    );
+    expect(bcrypt.compare).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('keeps the unauthorized response for an incorrect account password', async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: userId,
+      email: 'user@memora.test',
       passwordHash: 'current-hash',
     });
     (bcrypt.compare as jest.Mock).mockResolvedValue(false);
@@ -209,6 +229,7 @@ describe('UsersService', () => {
   it('removes attachment files before deleting the account and finalizes after commit', async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: userId,
+      email: 'user@memora.test',
       passwordHash: 'current-hash',
     });
     (bcrypt.compare as jest.Mock).mockResolvedValue(true);
@@ -234,6 +255,7 @@ describe('UsersService', () => {
   it('restores staged attachment files if account deletion fails', async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: userId,
+      email: 'user@memora.test',
       passwordHash: 'current-hash',
     });
     (bcrypt.compare as jest.Mock).mockResolvedValue(true);

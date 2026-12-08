@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -18,6 +19,8 @@ import {
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
+
+const SUPER_ADMIN_EMAIL = 'memora@memora.com';
 
 export type SafeUserProfile = {
   id: string;
@@ -185,10 +188,15 @@ export class UsersService {
   ): Promise<{ message: string }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, passwordHash: true },
+      select: { id: true, email: true, passwordHash: true },
     });
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+    if (user.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
+      throw new ForbiddenException(
+        'Super admin cannot delete their own account',
+      );
     }
 
     const passwordMatches = await bcrypt.compare(
