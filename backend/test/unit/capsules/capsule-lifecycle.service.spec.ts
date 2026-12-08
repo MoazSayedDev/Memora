@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment */
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 jest.mock('../../../src/prisma/prisma.service', () => ({
   PrismaService: class {},
@@ -34,6 +35,7 @@ describe('CapsuleLifecycleService', () => {
     };
     emailService = {
       sendCapsuleOpened: jest.fn().mockResolvedValue(undefined),
+      sendCapsuleOpeningReminder: jest.fn().mockResolvedValue(undefined),
     };
     service = new CapsuleLifecycleService(
       prisma,
@@ -126,7 +128,9 @@ describe('CapsuleLifecycleService', () => {
     prisma.capsule.updateMany.mockResolvedValue({ count: 1 });
     prisma.capsule.findUnique.mockResolvedValue({
       name: 'Memories',
+      owner: { email: 'owner@example.com' },
       members: [
+        { user: { email: 'owner@example.com' } },
         { user: { email: 'member@example.com' } },
         { user: { email: 'another-member@example.com' } },
       ],
@@ -140,7 +144,11 @@ describe('CapsuleLifecycleService', () => {
       expect.any(Date),
     );
     expect(events.capsuleOpened).toHaveBeenCalledTimes(3);
-    expect(emailService.sendCapsuleOpened).toHaveBeenCalledTimes(6);
+    expect(emailService.sendCapsuleOpened).toHaveBeenCalledTimes(9);
+    expect(emailService.sendCapsuleOpened).toHaveBeenCalledWith(
+      'owner@example.com',
+      'Memories',
+    );
     expect(emailService.sendCapsuleOpened).toHaveBeenCalledWith(
       'member@example.com',
       'Memories',
@@ -161,6 +169,71 @@ describe('CapsuleLifecycleService', () => {
 
     expect(prisma.capsule.findUnique).not.toHaveBeenCalled();
     expect(emailService.sendCapsuleOpened).not.toHaveBeenCalled();
+  });
+
+  it('sends an opening reminder once to the owner and all capsule members', async () => {
+    let reminderSent = false;
+    prisma.capsule.findMany.mockImplementation(() =>
+      Promise.resolve(
+        reminderSent
+          ? []
+          : [
+              {
+                id: capsuleId,
+                name: 'Memories',
+                status: 'CLOSED',
+                owner: { email: 'owner@example.com' },
+                members: [
+                  { user: { email: 'owner@example.com' } },
+                  { user: { email: 'member@example.com' } },
+                ],
+              },
+            ],
+      ),
+    );
+    prisma.capsule.updateMany.mockImplementation(
+      ({ data }: { data: { openReminderSentAt: Date } }) => {
+        expect(data.openReminderSentAt).toBeInstanceOf(Date);
+        reminderSent = true;
+        return Promise.resolve({ count: 1 });
+      },
+    );
+
+    await service.sendOpeningReminders();
+    await service.sendOpeningReminders();
+
+    expect(emailService.sendCapsuleOpeningReminder).toHaveBeenCalledTimes(2);
+    expect(emailService.sendCapsuleOpeningReminder).toHaveBeenCalledWith(
+      'owner@example.com',
+      'Memories',
+    );
+    expect(emailService.sendCapsuleOpeningReminder).toHaveBeenCalledWith(
+      'member@example.com',
+      'Memories',
+    );
+    expect(prisma.capsule.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.capsule.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ openReminderSentAt: null }),
+      }),
+    );
+  });
+
+  it('skips opening reminders for already open capsules', async () => {
+    prisma.capsule.findMany.mockResolvedValue([
+      {
+        id: capsuleId,
+        name: 'Memories',
+        status: 'OPEN',
+        owner: { email: 'owner@example.com' },
+        members: [{ user: { email: 'member@example.com' } }],
+      },
+    ]);
+
+    await service.sendOpeningReminders();
+
+    expect(emailService.sendCapsuleOpeningReminder).not.toHaveBeenCalled();
+    expect(prisma.capsule.updateMany).not.toHaveBeenCalled();
   });
 
   it('does not transition cancelled capsules', async () => {

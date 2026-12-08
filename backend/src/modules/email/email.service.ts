@@ -10,6 +10,8 @@ import { passwordResetTemplate } from './templates/password-reset.template';
 import { capsuleInvitationTemplate } from './templates/capsule-invitation.template';
 import { capsuleMemberJoinedTemplate } from './templates/capsule-member-joined.template';
 import { capsuleOpenedTemplate } from './templates/capsule-opened.template';
+import { capsuleEntryAddedTemplate } from './templates/capsule-entry-added.template';
+import { capsuleOpeningReminderTemplate } from './templates/capsule-opening-reminder.template';
 
 @Injectable()
 export class EmailService {
@@ -98,6 +100,29 @@ export class EmailService {
       to,
       `${capsuleTitle} is now open on Memora`,
       capsuleOpenedTemplate(capsuleTitle),
+    );
+  }
+
+  async sendCapsuleEntryAdded(
+    to: string,
+    capsuleTitle: string,
+    authorName: string,
+  ): Promise<void> {
+    await this.sendHtml(
+      to,
+      `A new memory was added to ${capsuleTitle} on Memora`,
+      capsuleEntryAddedTemplate(capsuleTitle, authorName),
+    );
+  }
+
+  async sendCapsuleOpeningReminder(
+    to: string,
+    capsuleTitle: string,
+  ): Promise<void> {
+    await this.sendHtml(
+      to,
+      `${capsuleTitle} opens soon on Memora`,
+      capsuleOpeningReminderTemplate(capsuleTitle),
     );
   }
 

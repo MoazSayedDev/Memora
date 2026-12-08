@@ -59,23 +59,24 @@ model User {
 }
 
 model Capsule {
-  id             String                 @id @default(uuid()) @db.Uuid
-  ownerId        String                 @map("owner_id") @db.Uuid
-  name           String
-  description    String?
-  cover          String?
-  type           CapsuleType
-  opensAt        DateTime?              @map("opens_at")
-  closeAt        DateTime?              @map("close_at")
-  closedAt       DateTime?              @map("closed_at")
-  openedAt       DateTime?              @map("opened_at")
-  status         CapsuleStatus
-  createdAt      DateTime               @default(now()) @map("created_at")
-  updatedAt      DateTime               @updatedAt @map("updated_at")
-  owner          User                   @relation("CapsuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  members        CapsuleMember[]
-  invitations    InvitationLink[]
-  removedMembers CapsuleRemovedMember[]
+  id                 String                 @id @default(uuid()) @db.Uuid
+  ownerId            String                 @map("owner_id") @db.Uuid
+  name               String
+  description        String?
+  cover              String?
+  type               CapsuleType
+  opensAt            DateTime?              @map("opens_at")
+  closeAt            DateTime?              @map("close_at")
+  closedAt           DateTime?              @map("closed_at")
+  openedAt           DateTime?              @map("opened_at")
+  openReminderSentAt DateTime?              @map("open_reminder_sent_at")
+  status             CapsuleStatus
+  createdAt          DateTime               @default(now()) @map("created_at")
+  updatedAt          DateTime               @updatedAt @map("updated_at")
+  owner              User                   @relation("CapsuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members            CapsuleMember[]
+  invitations        InvitationLink[]
+  removedMembers     CapsuleRemovedMember[]
 
   @@index([ownerId])
   @@index([ownerId, createdAt])

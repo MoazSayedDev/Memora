@@ -546,9 +546,27 @@ describe('InvitationsService', () => {
       'Summer',
       'Member',
     );
+    expect(emailService.sendCapsuleMemberJoined).toHaveBeenCalledTimes(1);
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: 'Serializable',
     });
+  });
+
+  it('does not fail a join when the owner notification cannot be sent', async () => {
+    prisma.invitationLink.findUnique.mockResolvedValue(invitation);
+    emailService.sendCapsuleMemberJoined.mockRejectedValue(
+      new Error('mail unavailable'),
+    );
+
+    await expect(service.join(rawToken, memberId)).resolves.toHaveProperty(
+      'membership.role',
+      'MEMBER',
+    );
+    expect(emailService.sendCapsuleMemberJoined).toHaveBeenCalledWith(
+      'owner@memora.test',
+      'Summer',
+      'Member',
+    );
   });
 
   it('checks maxUses before creating membership and rejects a raced final use', async () => {

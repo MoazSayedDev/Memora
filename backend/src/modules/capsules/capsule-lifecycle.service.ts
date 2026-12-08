@@ -13,6 +13,8 @@ import { UpdateCapsuleScheduleDto } from './dto/update-capsule-schedule.dto';
 import { CapsulesService } from './capsules.service';
 import { CapsuleLifecycleEvents } from './capsule-lifecycle-events';
 
+const OPENING_REMINDER_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class CapsuleLifecycleService {
   private readonly logger = new Logger(CapsuleLifecycleService.name);
@@ -181,6 +183,84 @@ export class CapsuleLifecycleService {
     await this.openDueCapsules(now);
   }
 
+  @Cron(CronExpression.EVERY_HOUR)
+  async sendOpeningReminders() {
+    const now = new Date();
+    const reminderDeadline = new Date(
+      now.getTime() + OPENING_REMINDER_WINDOW_MS,
+    );
+    try {
+      const capsules = await this.prisma.capsule.findMany({
+        where: {
+          status: {
+            in: [
+              CapsuleStatus.DRAFT,
+              CapsuleStatus.COLLECTING,
+              CapsuleStatus.CLOSED,
+            ],
+          },
+          opensAt: { gt: now, lte: reminderDeadline },
+          openReminderSentAt: null,
+        },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          owner: { select: { email: true } },
+          members: { select: { user: { select: { email: true } } } },
+        },
+      });
+
+      for (const capsule of capsules) {
+        if (capsule.status === CapsuleStatus.OPEN) {
+          continue;
+        }
+        try {
+          const recipients = [
+            ...new Set([
+              capsule.owner.email,
+              ...capsule.members.map(({ user }) => user.email),
+            ]),
+          ];
+          const results = await Promise.allSettled(
+            recipients.map((email) =>
+              this.emailService.sendCapsuleOpeningReminder(email, capsule.name),
+            ),
+          );
+          results.forEach((result, index) => {
+            if (result.status === 'rejected') {
+              this.logger.error(
+                `Failed to send opening reminder for capsule ${capsule.id} to ${recipients[index]}`,
+                result.reason instanceof Error
+                  ? result.reason.stack
+                  : String(result.reason),
+              );
+            }
+          });
+
+          await this.prisma.capsule.updateMany({
+            where: {
+              id: capsule.id,
+              status: capsule.status,
+              openReminderSentAt: null,
+            },
+            data: { openReminderSentAt: now },
+          });
+        } catch (error) {
+          this.logger.error(
+            `Failed to send opening reminder for capsule ${capsule.id}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        'Failed to find capsules due for opening reminders',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
   private async closeDueCapsules(now: Date) {
     try {
       const dueCapsules = await this.prisma.capsule.findMany({
@@ -285,6 +365,7 @@ export class CapsuleLifecycleService {
         where: { id: capsuleId },
         select: {
           name: true,
+          owner: { select: { email: true } },
           members: { select: { user: { select: { email: true } } } },
         },
       });
@@ -292,15 +373,21 @@ export class CapsuleLifecycleService {
         throw new Error(`Opened capsule ${capsuleId} could not be found`);
       }
 
+      const recipients = [
+        ...new Set([
+          capsule.owner.email,
+          ...capsule.members.map(({ user }) => user.email),
+        ]),
+      ];
       const results = await Promise.allSettled(
-        capsule.members.map(({ user }) =>
-          this.emailService.sendCapsuleOpened(user.email, capsule.name),
+        recipients.map((email) =>
+          this.emailService.sendCapsuleOpened(email, capsule.name),
         ),
       );
       results.forEach((result, index) => {
         if (result.status === 'rejected') {
           this.logger.error(
-            `Failed to send capsule-opened email for capsule ${capsuleId} to member ${index + 1}`,
+            `Failed to send capsule-opened email for capsule ${capsuleId} to ${recipients[index]}`,
             result.reason instanceof Error
               ? result.reason.stack
               : String(result.reason),

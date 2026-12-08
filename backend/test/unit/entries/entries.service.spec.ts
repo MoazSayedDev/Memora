@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument */
 import {
   BadRequestException,
   ForbiddenException,
@@ -34,6 +35,9 @@ jest.mock('@prisma/client', () => ({
 jest.mock('../../../src/prisma/prisma.service', () => ({
   PrismaService: class {},
 }));
+jest.mock('../../../src/modules/email/email.service', () => ({
+  EmailService: class {},
+}));
 
 describe('EntriesService', () => {
   const capsuleId = '550e8400-e29b-41d4-a716-446655440001';
@@ -55,6 +59,7 @@ describe('EntriesService', () => {
     },
   };
   let prisma: any;
+  let emailService: any;
   let service: EntriesService;
 
   beforeEach(async () => {
@@ -86,9 +91,15 @@ describe('EntriesService', () => {
     prisma.capsule.findFirst.mockResolvedValue({
       id: capsuleId,
       status: 'COLLECTING',
-      members: [{ id: 'membership-id' }],
+      ownerId: otherId,
+      name: 'Summer',
+      owner: { email: 'owner@memora.test' },
+      members: [{ id: 'membership-id', user: { name: 'Author' } }],
     });
-    service = new EntriesService(prisma, storage);
+    emailService = {
+      sendCapsuleEntryAdded: jest.fn().mockResolvedValue(undefined),
+    };
+    service = new EntriesService(prisma, storage, emailService);
   });
 
   afterEach(async () => {
@@ -116,6 +127,57 @@ describe('EntriesService', () => {
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: 'Serializable',
     });
+    expect(emailService.sendCapsuleEntryAdded).toHaveBeenCalledWith(
+      'owner@memora.test',
+      'Summer',
+      'Author',
+    );
+    expect(emailService.sendCapsuleEntryAdded).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not notify other members or include entry content in the creator notice', async () => {
+    prisma.capsuleEntry.create.mockResolvedValue(entry);
+
+    await service.create(capsuleId, authorId, { text: 'Private memory text' });
+
+    expect(emailService.sendCapsuleEntryAdded).toHaveBeenCalledTimes(1);
+    expect(emailService.sendCapsuleEntryAdded).toHaveBeenCalledWith(
+      'owner@memora.test',
+      'Summer',
+      'Author',
+    );
+    expect(emailService.sendCapsuleEntryAdded).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'Private memory text',
+    );
+  });
+
+  it('does not notify the creator when the creator adds an entry', async () => {
+    prisma.capsule.findFirst.mockResolvedValueOnce({
+      id: capsuleId,
+      status: 'COLLECTING',
+      ownerId: authorId,
+      name: 'Summer',
+      owner: { email: 'owner@memora.test' },
+      members: [{ id: 'membership-id', user: { name: 'Author' } }],
+    });
+    prisma.capsuleEntry.create.mockResolvedValue(entry);
+
+    await service.create(capsuleId, authorId, { text: 'Private memory text' });
+
+    expect(emailService.sendCapsuleEntryAdded).not.toHaveBeenCalled();
+  });
+
+  it('does not fail entry creation when the owner notification fails', async () => {
+    prisma.capsuleEntry.create.mockResolvedValue(entry);
+    emailService.sendCapsuleEntryAdded.mockRejectedValue(
+      new Error('mail unavailable'),
+    );
+
+    await expect(
+      service.create(capsuleId, authorId, { text: 'Private memory text' }),
+    ).resolves.toHaveProperty('id', entryId);
   });
 
   it('rejects inaccessible and restricted capsules when creating entries', async () => {
@@ -310,9 +372,9 @@ describe('EntriesService', () => {
       new Error('database unavailable'),
     );
 
-    await expect(
-      service.remove(capsuleId, entryId, authorId),
-    ).rejects.toThrow('database unavailable');
+    await expect(service.remove(capsuleId, entryId, authorId)).rejects.toThrow(
+      'database unavailable',
+    );
 
     await expect(readFile(filePath)).resolves.toEqual(contents);
     await expect(readdir(join(uploadsDirectory, '.trash'))).resolves.toEqual(

@@ -14,6 +14,7 @@ import {
 } from '../attachments/attachment-storage.interface';
 import { assertCapsuleAcceptsContent } from '../capsules/capsule-lifecycle.policy';
 import { PrismaService } from '../../prisma/prisma.service';
+import { EmailService } from '../email/email.service';
 import { CreateEntryDto } from './dto/create-entry.dto';
 import { QueryEntriesDto } from './dto/query-entries.dto';
 import { UpdateEntryDto } from './dto/update-entry.dto';
@@ -39,6 +40,14 @@ const entrySelect = {
 } as const;
 
 type PrismaReader = Pick<Prisma.TransactionClient, 'capsule'>;
+type EntryResponse = {
+  id: string;
+  text: string | null;
+  capsuleId: string;
+  author: { id: string; username: string | null; name: string };
+  createdAt: Date;
+  updatedAt: Date;
+};
 
 @Injectable()
 export class EntriesService {
@@ -48,11 +57,24 @@ export class EntriesService {
     private readonly prisma: PrismaService,
     @Inject(ATTACHMENT_STORAGE)
     private readonly attachmentStorage: AttachmentStorage,
+    private readonly emailService: EmailService,
   ) {}
 
-  async create(capsuleId: string, userId: string, dto: CreateEntryDto) {
+  async create(
+    capsuleId: string,
+    userId: string,
+    dto: CreateEntryDto,
+  ): Promise<EntryResponse> {
+    let result: {
+      entry: EntryResponse;
+      notification?: {
+        ownerEmail: string;
+        capsuleTitle: string;
+        authorName: string;
+      };
+    };
     try {
-      return await this.prisma.$transaction(
+      result = await this.prisma.$transaction(
         async (tx) => {
           const capsule = await this.findAccessibleCapsule(
             tx,
@@ -75,13 +97,40 @@ export class EntriesService {
             },
             select: entrySelect,
           });
-          return this.mapEntry(entry);
+          return {
+            entry: this.mapEntry(entry),
+            ...(capsule.ownerId === userId
+              ? {}
+              : {
+                  notification: {
+                    ownerEmail: capsule.owner.email,
+                    capsuleTitle: capsule.name,
+                    authorName: membership.user.name,
+                  },
+                }),
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     } catch (error) {
       this.throwForPrismaMutationError(error);
     }
+
+    if (result.notification) {
+      try {
+        await this.emailService.sendCapsuleEntryAdded(
+          result.notification.ownerEmail,
+          result.notification.capsuleTitle,
+          result.notification.authorName,
+        );
+      } catch (error) {
+        this.logger.error(
+          'Entry was created, but capsule owner notification could not be sent',
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+    return result.entry;
   }
 
   async findAll(capsuleId: string, userId: string, query: QueryEntriesDto) {
@@ -289,9 +338,12 @@ export class EntriesService {
       select: {
         id: true,
         status: true,
+        ownerId: true,
+        name: true,
+        owner: { select: { email: true } },
         members: {
           where: { userId },
-          select: { id: true },
+          select: { id: true, user: { select: { name: true } } },
           take: 1,
         },
       },
