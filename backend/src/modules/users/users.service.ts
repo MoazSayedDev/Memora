@@ -20,8 +20,6 @@ import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
 
-const SUPER_ADMIN_EMAIL = 'memora@memora.com';
-
 export type SafeUserProfile = {
   id: string;
   username: string | null;
@@ -193,7 +191,10 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    if (user.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
+    if (
+      user.email.trim().toLowerCase() ===
+      this.configService.getOrThrow<string>('ADMIN_EMAIL').trim().toLowerCase()
+    ) {
       throw new ForbiddenException(
         'Super admin cannot delete their own account',
       );

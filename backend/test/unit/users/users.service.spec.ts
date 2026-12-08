@@ -32,6 +32,7 @@ jest.mock('../../../src/prisma/prisma.service', () => ({
 
 describe('UsersService', () => {
   const userId = '550e8400-e29b-41d4-a716-446655440000';
+  const adminEmail = 'configured-admin@memora.test';
   const safeUser = {
     id: userId,
     username: 'memora_user',
@@ -41,6 +42,7 @@ describe('UsersService', () => {
   };
 
   let prisma: any;
+  let configService: any;
   let attachmentStorage: any;
   let service: UsersService;
 
@@ -76,9 +78,12 @@ describe('UsersService', () => {
       $transaction: jest.fn(),
     };
 
-    const configService = {
+    configService = {
       get: jest.fn((key: string, defaultValue?: unknown) =>
         key === 'BCRYPT_ROUNDS' ? 12 : defaultValue,
+      ),
+      getOrThrow: jest.fn((key: string) =>
+        key === 'ADMIN_EMAIL' ? adminEmail : undefined,
       ),
     };
     attachmentStorage = {
@@ -86,7 +91,7 @@ describe('UsersService', () => {
       restoreStagedFile: jest.fn(),
       finalizeStagedDelete: jest.fn(),
     };
-    service = new UsersService(prisma, configService as any, attachmentStorage);
+    service = new UsersService(prisma, configService, attachmentStorage);
   });
 
   it('gets the current safe profile', async () => {
@@ -199,7 +204,7 @@ describe('UsersService', () => {
     (bcrypt.compare as jest.Mock).mockClear();
     prisma.user.findUnique.mockResolvedValue({
       id: userId,
-      email: 'memora@memora.com',
+      email: ` ${adminEmail.toUpperCase()} `,
       passwordHash: 'current-hash',
     });
 
@@ -208,6 +213,7 @@ describe('UsersService', () => {
     ).rejects.toThrow(
       new ForbiddenException('Super admin cannot delete their own account'),
     );
+    expect(configService.getOrThrow).toHaveBeenCalledWith('ADMIN_EMAIL');
     expect(bcrypt.compare).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
